@@ -1,8 +1,8 @@
 import Cocoa
 import WebKit
 
-// Responsive device preview: per-tab size + user agent for the page card. Size and UA only; touch events
-// and devicePixelRatio are not emulated. Local only, no network of its own.
+// Responsive device preview: per-tab size + user agent for the page card. Size and UA, plus touch events and
+// an on-screen keyboard from MobileShim (devicePixelRatio is not emulated). Local only, no network of its own.
 
 struct DevicePreset {
     let id: String, name: String, symbol: String, w: CGFloat, h: CGFloat, ua: String?, group: String

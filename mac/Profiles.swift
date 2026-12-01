@@ -150,6 +150,7 @@ extension App {
         c.websiteDataStore = privateStore ?? ProfileStore.shared.dataStore(p)   // one configuration per window: a private window's store is its own
         c.userContentController.add(counter, name: TrackerCounter.name)
         c.userContentController.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
+        c.userContentController.addUserScript(MobileShim.script())
         passkeys.install(in: c.userContentController)
         if !isPrivate && AgentControl.shared.isOn { AgentControl.install(in: c.userContentController) }   // never in a private window
         return c
