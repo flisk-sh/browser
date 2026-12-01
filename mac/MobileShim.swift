@@ -12,7 +12,7 @@ enum MobileShim {
   def(navigator, 'maxTouchPoints', 5);
   window.ontouchstart = null;
   const mm = window.matchMedia.bind(window);
-  const fake = (r, q, m) => { const o = Object.create(r); Object.defineProperty(o, 'matches', { value: m }); Object.defineProperty(o, 'media', { value: q }); return o; };
+  const fake = (r, q, m) => new Proxy(r, { get: (t, k) => k === 'matches' ? m : k === 'media' ? q : (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) });
   window.matchMedia = q => {
     const r = mm(q);
     if (/pointer:\s*coarse|any-pointer:\s*coarse|hover:\s*none/.test(q)) return fake(r, q, true);
