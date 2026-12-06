@@ -1,8 +1,9 @@
 // Validates the interface catalogs. Run: bun mac/i18n/check.ts   (build.sh runs it; errors fail the build, gaps only warn)
 import { readdirSync, readFileSync } from "fs"
 import { dirname, join } from "path"
+import { fileURLToPath } from "url"
 
-const dir = dirname(new URL(import.meta.url).pathname)
+const dir = dirname(fileURLToPath(import.meta.url))
 const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",")
 const read = (f: string) => JSON.parse(readFileSync(join(dir, f), "utf8"))
 const en = read("en.json")
