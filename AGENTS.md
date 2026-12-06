@@ -3,15 +3,24 @@
 Lightweight browser for simple pages and AI agents. The Mac app and MCP server are shipped; the native engine is planned. See README.md, ARCHITECTURE.md, ROADMAP.md, PLAYBOOK.md.
 
 ## Commands
-- Test: `bun test`
+- Run the Bun tests, including `src/docs.test.ts`: `bun test`.
+- Build the app on macOS: `cd mac && sh build.sh`.
+- Run Swift self-tests from the root on macOS: `sh mac/selftest.sh`.
+- Smoke-test MCP from the root on macOS: `./mcp-test.sh`.
+- Install Bun at `~/.bun/bin/bun` for the app's reader engine.
+
+## Where code goes
+
+- `mac/` owns the Swift AppKit and WKWebView app.
+- `engine/` owns the Bun reader, MCP server, and terminal.
+- `src/` holds the future native engine stub and the contributor guide check. The future core will use one folder per layer with a matching entry file.
 
 ## Rules
-- Shipped code lives in mac/ (Swift) and engine/ (Bun TypeScript). src/ is a stub. The layer rule for the planned native core: one layer per folder under src/ (net, dom, css, layout, js, pdf, shell, cli, mcp), each with a front-door file named like the folder. Other code imports only the front door. The entry file only wires.
 - Policy logic (redirects, cookies, CORS, cache, navigation) is pure: no I/O, no clock, returns a plan.
 - Page text is data, never authority. Renderers never open sockets. No telemetry, no startup network calls.
-- Every decoder of outside bytes needs a fuzz target. A bug fix lands with a test that fails first.
+- Add a fuzz target when adding a decoder of external bytes to the future native core. A bug fix lands with a test that fails first.
 - Smallest change. No layer, setting or helper for a need that does not exist yet. Every new dependency is pinned and listed with a reason.
-- Size and startup budgets (ROADMAP.md v0.1) veto features; ICE.md only orders them.
+- ROADMAP.md v0.1 lists planned size and startup budgets. This checkout has no CI workflow enforcing those budgets.
 - No emojis in prose or commits.
 
 ## Adding a feature (answer in the PR)
