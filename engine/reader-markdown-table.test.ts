@@ -1,0 +1,32 @@
+import { afterAll, beforeAll, expect, test } from "bun:test"
+import { readPage, toMarkdown } from "./reader"
+
+let fixture: ReturnType<typeof Bun.serve>
+beforeAll(() => {
+  fixture = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () => new Response(`<!doctype html><article>
+      <h1>Command reference</h1>
+      <table>
+        <tr><th>Action</th><th>Command</th></tr>
+        <tr><td>Start</td>
+          <td><a href="/docs/start">bun run dev</a></td></tr>
+        <tr><td>Test</td><td>bun test</td></tr>
+      </table>
+      <p>Use <strong>Bun</strong> for these commands.</p>
+    </article>`, { headers: { "content-type": "text/html; charset=utf-8" } }),
+  })
+})
+afterAll(() => fixture.stop(true))
+
+test("the reader keeps adjacent table cells separate in Markdown", async () => {
+  const source = new URL(`http://127.0.0.1:${fixture.port}/`)
+  const { html } = await readPage(source, { rewriteLinks: false })
+  const markdown = toMarkdown(html)
+
+  expect(markdown).toContain("Action | Command")
+  expect(markdown).toContain(`Start | [bun run dev](${new URL("/docs/start", source)})`)
+  expect(markdown).toContain("Test | bun test")
+  expect(markdown).toContain("Use Bun for these commands.")
+})
