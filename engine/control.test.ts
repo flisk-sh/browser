@@ -51,8 +51,8 @@ beforeAll(() => {
 afterAll(() => { server.stop(true); rmSync(dir, { recursive: true, force: true }) })
 
 test("page and app tools are declared, the page ones take tab", () => {
-  expect(controlTools.map(t => t.name)).toEqual(["enable_agent_control", "list_tabs", "get_dom_outline", "query_selector", "click", "fill_form", "wait_for", "get_console_and_network", "assert_text_or_state", "accessibility_snapshot", "open_tab", "close_tab", "page_text", "eval", "get_storage", "screenshot", "key", "run_steps", "app_state", "list_controls", "press_control", "select_pins", "click_pin", "menu"])
-  for (const t of controlTools.filter(t => !["enable_agent_control", "list_tabs", "open_tab", "app_state", "list_controls", "press_control", "select_pins", "click_pin", "menu"].includes(t.name))) expect((t.inputSchema.properties as any).tab).toBeDefined()
+  expect(controlTools.map(t => t.name)).toEqual(["enable_agent_control", "list_tabs", "get_dom_outline", "query_selector", "click", "fill_form", "wait_for", "get_console_and_network", "assert_text_or_state", "accessibility_snapshot", "open_tab", "close_tab", "page_text", "eval", "get_storage", "screenshot", "key", "run_steps", "app_state", "list_controls", "press_control", "select_pins", "click_pin", "click_row", "context_menu", "menu"])
+  for (const t of controlTools.filter(t => !["enable_agent_control", "list_tabs", "open_tab", "app_state", "list_controls", "press_control", "select_pins", "click_pin", "click_row", "context_menu", "menu"].includes(t.name))) expect((t.inputSchema.properties as any).tab).toBeDefined()
 })
 
 test("enable_agent_control says enabled when the socket answers", async () => {
@@ -158,7 +158,7 @@ test("without the socket the tools say how to turn Agent Control on", async () =
   expect(await callControl("enable_agent_control", {})).toBe("waiting for the user to click Allow in the browser app")
 })
 
-test("mcp.ts over stdio: tools/list has 28 tools and a page tool without the app answers isError", async () => {
+test("mcp.ts over stdio: tools/list has 30 tools and a page tool without the app answers isError", async () => {
   const p = Bun.spawn([process.execPath, import.meta.dir + "/mcp.ts"], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...process.env, BROWSER_CONTROL_SOCK: dir + "/none.sock" } })
   p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) + "\n")
   p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_tabs", arguments: {} } }) + "\n")
@@ -167,7 +167,7 @@ test("mcp.ts over stdio: tools/list has 28 tools and a page tool without the app
   while ((buf.match(/\n/g) ?? []).length < 2) { const { value, done } = await rd.read(); if (done) break; buf += new TextDecoder().decode(value) }
   p.kill()
   const [a, b] = buf.trim().split("\n").map(l => JSON.parse(l))
-  expect(a.result.tools.length).toBe(28)
+  expect(a.result.tools.length).toBe(30)
   expect(b.result.isError).toBe(true); expect(b.result.content[0].text).toContain(OFF)
 })
 

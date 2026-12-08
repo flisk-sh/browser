@@ -55,6 +55,10 @@ extension AgentControl {
         case "list_controls": listControls(app, done); return true
         case "press_control": pressControl(o, app, done); return true
         case "menu": menuItem(o, app, done); return true
+        case "context_menu": contextMenu(o, app, done); return true
+        case "click_nav": clickNav(o, app, done); return true
+        case "type_keys": typeKeys(o, app, done); return true
+        case "click_row": clickRow(o, app, done); return true
         case "click_pin": clickPin(o, app, done); return true
         case "select_pins": selectPins(o, app, done); return true
         default: return false
@@ -119,37 +123,46 @@ extension AgentControl {
     static func pressControl(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
         guard let label = o["label"] as? String, !label.isEmpty else { return done(fail("label is required")) }
         let low = label.lowercased()
-        let found = SelfTest.control(app, label: label)
-            ?? SelfTest.allViews(app).first { ($0.accessibilityLabel() ?? "").lowercased().contains(low) && ($0 is NSControl || $0 is Pressable) }
+        // several views can share a label (the sidebar and the toolbar both have "Toggle sidebar"): press the one the user can see
+        let all = SelfTest.allViews(app)
+        func shown(_ v: NSView) -> Bool { !v.isHiddenOrHasHiddenAncestor && v.bounds.width > 0 && v.bounds.height > 0 }
+        let found = all.first { $0.accessibilityLabel() == label && shown($0) }
+            ?? SelfTest.control(app, label: label)
+            ?? all.first { ($0.accessibilityLabel() ?? "").lowercased().contains(low) && ($0 is NSControl || $0 is Pressable) && shown($0) }
+            ?? all.first { ($0.accessibilityLabel() ?? "").lowercased().contains(low) && ($0 is NSControl || $0 is Pressable) }
         guard let view = found else { return done(fail("no visible control labelled \"\(label)\"; see list_controls")) }
         let before = appState(app)
-        var ok = view.accessibilityPerformPress()
+        var ok = false
+        // a plain NSButton answers accessibilityPerformPress with true without sending its action, so click it for real first
+        if let b = view as? NSButton, b.isEnabled, b.action != nil { b.performClick(nil); ok = true }
+        if !ok { ok = view.accessibilityPerformPress() }
         if !ok, let c = view as? NSControl, c.isEnabled { c.performClick(nil); ok = true }
         guard ok else { return done(fail("the control did not accept the press")) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            done(["ok": true, "pressed": view.accessibilityLabel() ?? label, "effect": stateDiff(before, appState(app))])
+            done(["ok": true, "pressed": view.accessibilityLabel() ?? label, "view": String(describing: type(of: view)), "effect": stateDiff(before, appState(app))])
         }
     }
 
     /// Pinned-grid multi-select, same code path as the mouse: cmd-click `from`, then shift-click `to` for the range (or cmd-click `toggle` indexes);
     /// `delete` closes the selection like the Delete key, `clear` drops it. Indexes are 0-based positions in the pinned grid.
     static func selectPins(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
-        if let n = o["pin"] as? Int { for t in app.visible.filter({ !$0.pinned }).prefix(n) { app.pin(t) } }   // test setup: pin the first n open tabs
+        if let n = o["pin"] { guard let k = n as? Int, (0...200).contains(k) else { return done(fail("pin must be an integer 0-200")) }; for t in app.visible.filter({ !$0.pinned }).prefix(k) { app.pin(t) } }   // test setup: pin the first n open tabs
         let pins = app.visible.filter { $0.pinned }
         func id(_ k: String) -> UUID? { (o[k] as? Int).flatMap { pins.indices.contains($0) ? pins[$0].id : nil } }
-        if o["clear"] as? Bool == true { app.grid.clearSelection() }
+        if o["clear"] as? Bool == true { app.grid.clearSelection(); app.markedRows = []; app.rowAnchor = nil; app.paintRows() }
         if let f = o["from"] {
             guard let a = id("from") else { return done(fail("from \(f) is not a pinned tile; there are \(pins.count)")) }
             app.grid.clearSelection(); app.grid.select(a, .command)
             if o["to"] != nil { guard let b = id("to") else { return done(fail("to is not a pinned tile; there are \(pins.count)")) }; app.grid.select(b, .shift) }
         }
+        if let t = o["toggle"], !(t is [Int]) { return done(fail("toggle must be an array of integers")) }
         for i in (o["toggle"] as? [Int]) ?? [] where pins.indices.contains(i) { app.grid.select(pins[i].id, .command) }
         let marked = pins.indices.filter { app.grid.marked.contains(pins[$0].id) }
         if o["delete"] as? Bool == true {
             let ids = app.grid.marked; app.grid.clearSelection(); app.closePinned(ids)
             return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(["ok": true, "closed": marked, "pins_left": app.visible.filter { $0.pinned }.count]) }
         }
-        done(["ok": true, "pins": pins.count, "marked": marked])
+        done(["ok": true, "pins": pins.count, "marked": marked, "hosts": pins.map { "\(URL(string: $0.pinnedURL?.absoluteString ?? $0.shown)?.host ?? "?") icon:\($0.faviconHost) loaded:\($0.webIfLoaded != nil)" }])
     }
 
     /// A real mouse click (down and up NSEvents through the window) on pinned tile `index`, with `shift` / `cmd` held, or a Delete key press
@@ -166,6 +179,7 @@ extension AgentControl {
             guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51) else { return done(fail("no key event")) }
             w.sendEvent(e); return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { report() }
         }
+        guard o["index"] is Int else { return done(fail("index must be an integer")) }
         guard let i = o["index"] as? Int, let tile = app.grid.subviews.compactMap({ $0 as? PinTile }).first(where: { $0.tabID == (pins.indices.contains(i) ? pins[i].id : nil) }) else { return done(fail("index is not a pinned tile")) }
         let p = tile.convert(NSPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: nil)
         func ev(_ t: NSEvent.EventType) -> NSEvent? { NSEvent.mouseEvent(with: t, location: p, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) }
@@ -174,6 +188,92 @@ extension AgentControl {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { report() }
     }
 
+    /// Real mouse click on tab row `index` (0-based among the tab rows of the list, not the pinned grid), with `shift` held, or `key: "delete"`.
+    static func clickRow(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let w = app.window else { return done(fail("no window")) }
+        let tabRows: [(Int, UUID)] = app.rows.enumerated().compactMap { if case .tab(let t, _) = $0.element { return ($0.offset, t.id) }; return nil }
+        func report() { done(["ok": true, "rows": tabRows.count, "marked": tabRows.indices.filter { app.markedRows.contains(tabRows[$0].1) }, "tabs": app.tabs.count]) }
+        if o["key"] as? String == "delete" {
+            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51) else { return done(fail("no key event")) }
+            w.sendEvent(e); return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { report() }
+        }
+        guard o["index"] is Int else { return done(fail("index must be an integer")) }
+        guard let i = o["index"] as? Int, tabRows.indices.contains(i) else { return done(fail("index is not a tab row; there are \(tabRows.count)")) }
+        let r = tabRows[i].0
+        app.table.scrollRowToVisible(r)
+        let rect = app.table.rect(ofRow: r)
+        let p = app.table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        let flags: NSEvent.ModifierFlags = o["shift"] as? Bool == true ? [.shift] : []
+        func ev(_ t: NSEvent.EventType) -> NSEvent? { NSEvent.mouseEvent(with: t, location: p, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) }
+        guard let d = ev(.leftMouseDown), let u = ev(.leftMouseUp) else { return done(fail("no mouse event")) }
+        NSApp.postEvent(d, atStart: false); NSApp.postEvent(u, atStart: false)   // queued, not sent: NSTableView.mouseDown tracks the mouse and waits for the up event in the queue
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { report() }
+    }
+
+    /// Right-click on pinned tile (`kind:"pin"`) or tab row (`kind:"row"`) `index`: asks the view under the pointer for its context menu, like AppKit does,
+    /// and returns the item titles. `press` runs the item with that title.
+    static func contextMenu(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let w = app.window else { return done(fail("no window")) }
+        guard let i = o["index"] as? Int else { return done(fail("index must be an integer")) }
+        let kind = o["kind"] as? String ?? "pin"
+        guard kind == "pin" || kind == "row" else { return done(fail("kind must be pin or row")) }
+        var view: NSView?, p = NSPoint.zero
+        if kind == "row" {
+            let rs: [Int] = app.rows.enumerated().compactMap { if case .tab = $0.element { return $0.offset }; return nil }
+            guard rs.indices.contains(i) else { return done(fail("index is not a tab row; there are \(rs.count)")) }
+            let r = app.table.rect(ofRow: rs[i]); app.table.scrollRowToVisible(rs[i])
+            p = app.table.convert(NSPoint(x: r.midX, y: r.midY), to: nil)
+        } else {
+            let pins = app.visible.filter { $0.pinned }
+            guard pins.indices.contains(i), let t = app.grid.subviews.compactMap({ $0 as? PinTile }).first(where: { $0.tabID == pins[i].id }) else { return done(fail("index is not a pinned tile")) }
+            p = t.convert(NSPoint(x: t.bounds.midX, y: t.bounds.midY), to: nil)
+        }
+        view = w.contentView?.hitTest(w.contentView!.convert(p, from: nil))
+        guard let ev = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return done(fail("no event")) }
+        var v = view, menu: NSMenu?
+        while let x = v, menu == nil { menu = x.menu(for: ev); v = x.superview }   // AppKit walks up the view chain for a menu
+        guard let m = menu else { return done(["ok": true, "menu": [String](), "hit": view.map { String(describing: type(of: $0)) } ?? "nil"]) }
+        let titles = m.items.filter { !$0.isSeparatorItem }.map { $0.title }
+        if let press = o["press"] as? String, let it = m.items.first(where: { $0.title == press }), let a = it.action { _ = NSApp.sendAction(a, to: it.target, from: it) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(["ok": true, "menu": titles, "hit": view.map { String(describing: type(of: $0)) } ?? "nil", "tabs": app.tabs.count]) }
+    }
+
+    /// Real mouse click (queued NSEvents, in-app only) on the Search / Ask / Artifacts row of the sidebar. `kind`: search | ask | artifacts.
+    static func clickNav(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let w = app.window else { return done(fail("no window")) }
+        guard let kind = NavKind.allCases.first(where: { "\($0)" == (o["kind"] as? String ?? "") }) else { return done(fail("kind must be search, ask or artifacts")) }
+        guard let r = app.rows.firstIndex(where: { if case .nav(let k) = $0 { return k == kind }; return false }) else { return done(fail("that row is not shown (sidebar too narrow or hidden)")) }
+        app.table.scrollRowToVisible(r)
+        let rect = app.table.rect(ofRow: r)
+        let p = app.table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        func ev(_ t: NSEvent.EventType) -> NSEvent? { NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) }
+        guard let d = ev(.leftMouseDown), let u = ev(.leftMouseUp) else { return done(fail("no mouse event")) }
+        let before = appState(app)
+        NSApp.postEvent(d, atStart: false); NSApp.postEvent(u, atStart: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            var s = appState(app); s["first_responder"] = w.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+            if let t = w.firstResponder as? NSTextView { s["field_text"] = t.string; s["editing"] = (t.delegate as? NavField)?.kind.titleKey ?? "other field" }
+            if kind.isInput { let f = app.navField(kind); s["nav_field"] = "editable:\(f.isEditable) selectable:\(f.isSelectable) enabled:\(f.isEnabled) inWindow:\(f.window != nil) frame:\(f.frame) hidden:\(f.isHiddenOrHasHiddenAncestor) acceptsFR:\(f.acceptsFirstResponder) isFR:\(w.firstResponder === f || (w.firstResponder as? NSTextView)?.delegate === f)" }
+            done(["ok": true, "effect": stateDiff(before, appState(app)), "state": s])
+        }
+    }
+
+    /// Types `text` into whatever has keyboard focus in the main window (key events, like a user), then Return when `return` is true.
+    static func typeKeys(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let w = app.window, let text = o["text"] as? String, text.count <= 500 else { return done(fail("text (max 500 chars) is required")) }
+        let before = appState(app)
+        func key(_ c: String, _ code: UInt16) { if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code) { w.sendEvent(e) } }
+        for ch in text { key(String(ch), 0) }
+        let typed = (w.firstResponder as? NSTextView)?.string ?? ""
+        if o["return"] as? Bool == true { key("\r", 36) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            let after = (w.firstResponder as? NSTextView)?.string ?? ""
+            done(["ok": true, "field_before_return": typed, "field_after": after, "first_responder": w.firstResponder.map { String(describing: type(of: $0)) } ?? "nil", "effect": stateDiff(before, appState(app))])
+        }
+    }
+
+    /// Pinned-grid multi-select, same code path as the mouse: cmd-click `from`, then shift-click `to` for the range (or cmd-click `toggle` indexes);
+    /// `delete` closes the selection like the Delete key, `clear` drops it. Indexes are 0-based positions in the pinned grid.
     static func menuItem(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
         guard let path = o["path"] as? String, !path.isEmpty else { return done(fail("path is required, e.g. Tools>Agent Control")) }
         var menu = NSApp.mainMenu
@@ -219,6 +319,12 @@ extension AgentControl {
         s["palette"] = app.palette.isOpen; s["tip"] = TipModal.current != nil; s["layout_chooser"] = LayoutChooser.current != nil
         s["language_picker"] = LanguagePicker.current != nil; s["window_title"] = app.window?.title ?? ""
         s["agent_control"] = shared.isOn
+        s["agent_chooser"] = AgentChooser.current != nil
+        // what has keyboard focus, so a test can check "the cursor is in the address bar" or "in the Search row"
+        if let r = app.window?.firstResponder {
+            if let t = r as? NSTextView, let d = t.delegate as? NSView { s["focus"] = d === app.bar ? "address-bar" : (d as? NavField).map { "nav-\($0.kind)" } ?? "text:\(type(of: d))" }
+            else { s["focus"] = String(describing: type(of: r)) }
+        }
         return s
     }
 

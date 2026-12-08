@@ -142,6 +142,10 @@ export const controlTools = [
     inputSchema: { type: "object", properties: { from: { type: "number" }, to: { type: "number" }, toggle: { type: "array", items: { type: "number" } }, clear: { type: "boolean" }, delete: { type: "boolean" }, pin: { type: "number", description: "test setup: pin the first N unpinned tabs first" } } } },
   { name: "click_pin", description: "Real mouse click (NSEvents through the window) on pinned tile `index` (0-based) with `shift` and/or `cmd` held, or `key: \"delete\"` to press Delete. Returns the selected indexes and the first responder. Use it to test shift-select exactly as a user would; plain click (no modifier) opens the tab.",
     inputSchema: { type: "object", properties: { index: { type: "number" }, shift: { type: "boolean" }, cmd: { type: "boolean" }, key: { type: "string" } } } },
+  { name: "click_row", description: "Real mouse click on tab row `index` (0-based among the tab rows of the sidebar list, not the pinned grid) with `shift` held (selects a range from the open tab), or `key: \"delete\"` to close the marked rows. A plain click opens the tab. Returns the marked row indexes.",
+    inputSchema: { type: "object", properties: { index: { type: "number" }, shift: { type: "boolean" }, key: { type: "string" } } } },
+  { name: "context_menu", description: "Right-click `index` of the pinned grid (kind \"pin\", default) or the tab list (kind \"row\"): returns the context menu item titles the user would see, and `press` runs the item with that title. After a shift-select the menu should offer \"Close N Tabs\".",
+    inputSchema: { type: "object", properties: { index: { type: "number" }, kind: { type: "string", enum: ["pin", "row"] }, press: { type: "string" } }, required: ["index"] } },
   { name: "menu", description: "Perform a main-menu item by title path, e.g. \"Tools>Layout\" or \"Tab>New Tab\". Quit is refused. Returns what visibly changed.",
     inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
 ]
@@ -300,6 +304,8 @@ const handlers: Record<string, (a: any) => Promise<any>> = {
   async press_control(a) { const r = need(await rpc({ op: "press_control", label: a.label })); return j({ pressed: r.pressed, effect: r.effect }) },
   async select_pins(a) { const r = need(await rpc({ op: "select_pins", ...a })); return j({ pins: r.pins, marked: r.marked, closed: r.closed, pins_left: r.pins_left }) },
   async click_pin(a) { const r = need(await rpc({ op: "click_pin", ...a })); return j({ pins: r.pins, marked: r.marked, first_responder: r.first_responder, current: r.current }) },
+  async click_row(a) { const r = need(await rpc({ op: "click_row", ...a })); return j({ rows: r.rows, marked: r.marked, tabs: r.tabs }) },
+  async context_menu(a) { const r = need(await rpc({ op: "context_menu", ...a })); return j({ menu: r.menu, hit: r.hit, tabs: r.tabs }) },
   async menu(a) { const r = need(await rpc({ op: "menu", path: a.path })); return j({ performed: r.performed, effect: r.effect }) },
 }
 

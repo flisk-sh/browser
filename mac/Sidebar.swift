@@ -247,7 +247,9 @@ final class PinGridView: NSView {
         window?.makeFirstResponder(self)
         if mods.contains(.shift), let a = anchor ?? order.first(where: { t in tiles.contains { $0.tabID == t && $0.selected } }) ?? order.first,   // no anchor yet: the open tab, else the first tile
            let i = order.firstIndex(of: a), let j = order.firstIndex(of: id) {
-            marked = Array(order[min(i, j)...max(i, j)])   // the anchor stays, so a second shift-click re-ranges from it
+            let range = Array(order[min(i, j)...max(i, j)])   // the anchor stays, so a second shift-click re-ranges from it
+            // shift+cmd adds the range to what is already marked, shift alone replaces it
+            marked = mods.contains(.command) ? order.filter { marked.contains($0) || range.contains($0) } : range
             anchor = a
         } else {
             if let k = marked.firstIndex(of: id) { marked.remove(at: k) } else { marked.append(id) }
@@ -335,10 +337,16 @@ final class RowCell: NSView {
     var isCurrent = false
     var divider = false
     var closeBtn: TabButton?
+    var tabID: UUID?
+    weak var app: App?
+    var marked = false { didSet { needsDisplay = true } }   // part of a shift-click multi-selection
     var clickAction: (() -> Void)?
     /// Tab rows build their menu on the first right-click, not for every row on every sidebar reload.
     var menuProvider: (() -> NSMenu?)?
-    override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() ?? self.menu }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        if let id = tabID, let a = app, a.markedRows.count > 1, a.markedRows.contains(id) { return a.rowSelectionMenu(a.markedRows) }   // right-click on one of several shift-selected rows
+        return menuProvider?() ?? self.menu
+    }
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
@@ -349,6 +357,12 @@ final class RowCell: NSView {
         if divider {
             NSColor.separatorColor.setFill()
             NSRect(x: 9, y: SB.dividerInset, width: bounds.width - 18, height: 1).fill()
+        }
+        if marked {
+            let box = NSRect(x: 8, y: (divider ? bounds.height - SB.rowH : 0) + 2, width: bounds.width - 16, height: SB.rowH - 4)
+            let path = NSBezierPath(roundedRect: box, xRadius: SB.rowRadius, yRadius: SB.rowRadius)
+            NSColor.controlAccentColor.withAlphaComponent(0.18).setFill(); path.fill()
+            path.lineWidth = 1.5; NSColor.controlAccentColor.setStroke(); path.stroke()
         }
         if hover && !isCurrent {
             let top = divider ? bounds.height - SB.rowH : 0
@@ -474,6 +488,7 @@ final class RowCell: NSView {
                 x.widthAnchor.constraint(equalToConstant: 18), x.heightAnchor.constraint(equalToConstant: 18),
             ])
             menuProvider = { [weak app] in app?.tabMenu(t) }
+            tabID = t.id; self.app = app; marked = app.markedRows.contains(t.id)
             setAccessibilityLabel(t.title)
         }
         setAccessibilityRole(.button)
@@ -515,4 +530,32 @@ final class SpaceDotsView: NSView {
 }
 
 /// The sidebar's table: a click on an inactive window selects the row at once instead of only bringing the window forward.
-final class SidebarTable: NSTableView { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
+final class SidebarTable: NSTableView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    var onDelete: (() -> Void)?
+    var onEscape: (() -> Void)?
+    var onPlainClick: ((Int) -> Void)?
+    var onClickDone: ((Int) -> Void)?
+    var onShiftClick: ((Int) -> Bool)?   // row clicked with shift held; true when handled (NSTableView never asks shouldSelectRow for a shift-click)
+    override func mouseDown(with e: NSEvent) {
+        if e.modifierFlags.contains(.shift), e.clickCount < 2 {
+            let r = row(at: convert(e.locationInWindow, from: nil))
+            if r >= 0, onShiftClick?(r) == true { return }
+        } else {
+            let r = row(at: convert(e.locationInWindow, from: nil))
+            if r >= 0 { onPlainClick?(r) }   // a plain click ends the selection and becomes the new anchor
+            super.mouseDown(with: e)
+            if r >= 0 { onClickDone?(r) }   // after the table's own tracking, which would otherwise take focus back
+            return
+        }
+        super.mouseDown(with: e)
+    }
+    override func keyDown(with e: NSEvent) {
+        switch e.keyCode {
+        case 51, 117: onDelete?()   // Delete, Forward Delete: closes the shift-selected tabs
+        case 53: onEscape?()
+        default: super.keyDown(with: e)
+        }
+    }
+}
