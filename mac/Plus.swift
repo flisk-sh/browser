@@ -336,7 +336,7 @@ final class AskComposer: Surface, NSTextViewDelegate {
         let t = String(q.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
         if t.isEmpty { return nil }
         guard let enc = t.addingPercentEncoding(withAllowedCharacters: queryValueChars) else { return nil }
-        return URL(string: "https://chat.flisk.si/?mode=search&q=" + enc)
+        return URL(string: "https://chat.flisk.si/?mode=search&q=" + enc + "&submit=1")   // chat sends it at once only for a trusted visit (see trustedAsk)
     }
     func clear() { text.string = ""; refresh() }
     func focus() { window?.makeFirstResponder(text) }

@@ -371,6 +371,11 @@ Passkeys work on every site: the app is the local passkey provider (Touch ID or 
 | `This is the browser reader. Ask it for a page with ?url=` | The reader needs a `url` query parameter. |
 | A page comes back nearly empty | It needs JavaScript. Use `js: "auto"` or `js: true` with Agent Control on. |
 
+- Tabs: `list_tabs`, `open_tab {url | html, isolated?}` (a background tab for this agent: not in the sidebar, never takes focus; `isolated` defaults to true and gives it its own non-persistent cookie/localStorage store so parallel agents share nothing; `isolated:false` shares the logged-in profile; capped at 64, `BROWSER_AGENT_MAX_TABS`; idle tabs are reaped after 10 min, `BROWSER_AGENT_IDLE_SEC`), `close_tab`.
+- Read a page: `get_dom_outline`, `accessibility_snapshot` (both take `url`: new tab, or navigate `tab`), `query_selector`, `page_text`, `get_storage` (cookies, localStorage, sessionStorage), `get_console_and_network`, `eval` (JSON, capped), `screenshot` (PNG image, only when asked).
+- Act and check: `click`, `fill_form`, `key`, `wait_for`, `assert_text_or_state`, and `run_steps {tab, steps:[{do:'click'|'fill'|'wait'|'assert'|'key'|'text'|'eval', ...}]}` which runs them in one round trip, stops at the first failure and returns a compact trace.
+- The app itself: `app_state` (tabs, spaces, layout, popovers and sheets open), `list_controls`, `select_pins {from,to,delete}` (pinned grid shift-select), `press_control {label}` (accessibility label, returns what visibly changed), `menu {path}` (e.g. `Tools>Layout`; Quit is refused).
+
 <div align="right">
 
 [![][back-to-top]](#readme-top)
