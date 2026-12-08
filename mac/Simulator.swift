@@ -119,6 +119,7 @@ final class Simulator {
         return Result(code: p.terminationStatus, out: String(decoding: d, as: UTF8.self), err: "")
     }
     func openAndroid(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { toast(nil, L("toast.sim_web_only")); return }
         if running { toast(nil, L("sim.already")); return }
         running = true
         q.async { [self] in
@@ -142,7 +143,9 @@ final class Simulator {
                 var n = 0
                 while runTool(adb, ["shell", "getprop", "sys.boot_completed"]).out.trimmingCharacters(in: .whitespacesAndNewlines) != "1" && n < 60 { Thread.sleep(forTimeInterval: 2); n += 1 }
             }
-            let r = runTool(adb, ["shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url.absoluteString])
+            // adb shell joins its arguments and runs them through the device's sh, and the URL is page-controlled: single-quote it.
+            let quoted = "'" + url.absoluteString.replacingOccurrences(of: "'", with: "'\\''") + "'"
+            let r = runTool(adb, ["shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", quoted])
             if r.code != 0 { fail(L("sim.f.open"), details: "adb shell am start\n\(r.out)"); return }
             // Mirror the screen in a window when Genymobile/scrcpy is installed (brew install scrcpy)
             if let sc = ["/opt/homebrew/bin/scrcpy", "/usr/local/bin/scrcpy"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {

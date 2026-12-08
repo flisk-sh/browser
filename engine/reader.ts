@@ -1,11 +1,31 @@
 import { existsSync } from "fs"
+import { guardUrl, pinned, type Resolver } from "./netguard"
 import { controlSock, OFF, rpc, need, callControl } from "./control"
 // Shared by engine.ts (browser) and mcp.ts: fetch a page, strip it down, count readable text.
 export const KEEP = new Set(["href", "src", "alt"])
 export const STYLE = `<style>body{font:16px/1.6 system-ui;max-width:760px;margin:2rem auto;padding:0 1rem;color:#1f2328}
 a{color:#1a4fd6}img{max-width:100%;max-height:320px;object-fit:contain}pre,code{background:#f4f4f5;overflow:auto}</style>`
 
-export type Read = { html: string; textLen: number; scripts: number; finalUrl: URL; status: number; rendered?: boolean }
+export type Read = { html: string; textLen: number; scripts: number; finalUrl: URL; status: number; rendered?: boolean; truncated?: boolean }
+
+export const MAX_BODY = 5 * 1024 * 1024
+const decode = (v: string) => v.replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCodePoint(Math.min(parseInt(h, 16), 0x10ffff))).replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(Math.min(+d, 0x10ffff))).replace(/&(tab|newline|colon);?/gi, (_, n) => ({ tab: "\t", newline: "\n", colon: ":" })[n.toLowerCase() as "tab"])
+/** A URL attribute is kept only when it is relative/fragment or http, https, mailto. Control chars and whitespace are ignored by browsers inside the scheme, so strip them first. */
+export const safeUrl = (v: string) => { const m = decode(v).replace(/[\u0000-\u0020\u007f-\u009f]/g, "").toLowerCase().match(/^([a-z][a-z0-9+.-]*):/); return !m || /^(https?|mailto)$/.test(m[1]) }
+const isImgData = (v: string) => /^data:image\/(png|jpe?g|gif|webp);/i.test(v.replace(/^[\u0000-\u0020]+/, ""))
+/** Read at most MAX_BODY bytes of the upstream body, then stop the download. */
+async function capped(body: ReadableStream<Uint8Array> | null): Promise<{ bytes: Blob; truncated: boolean }> {
+  if (!body) return { bytes: new Blob([]), truncated: false }
+  const rd = body.getReader(), parts: Uint8Array[] = []
+  let n = 0, truncated = false
+  while (true) {
+    const { done, value } = await rd.read()
+    if (done) break
+    if (n + value.length > MAX_BODY) { parts.push(value.slice(0, MAX_BODY - n)); truncated = true; await rd.cancel().catch(() => {}); break }
+    parts.push(value); n += value.length
+  }
+  return { bytes: new Blob(parts), truncated }
+}
 
 /** The one stripping pipeline, shared by the static fetch and the rendered path. `body` is a stream or the HTML text. */
 async function strip(body: ReadableStream | string | null, finalUrl: URL, opts: { rewriteLinks: boolean }): Promise<Pick<Read, "html" | "textLen" | "scripts">> {
@@ -14,21 +34,55 @@ async function strip(body: ReadableStream | string | null, finalUrl: URL, opts: 
   const rw = new HTMLRewriter()
     .on("script", { element: () => { scripts++ } })
     .on("p,li,h1,h2,h3,h4,td,pre,blockquote,a", { text: t => { textLen += t.text.trim().length } })
-    .on("script,style,svg,noscript,iframe,link,meta,object,embed,form,input,button,video,audio" + (opts.rewriteLinks ? ",nav,header,footer,aside,dialog" : ""), { element: e => e.remove() })
-    .on("*", { element: e => { for (const [n] of [...e.attributes]) if (!KEEP.has(n)) e.removeAttribute(n) } })
+    .on("script,style,svg,noscript,iframe,frame,frameset,base,area,portal,link,meta,object,embed,form,input,button,video,audio" + (opts.rewriteLinks ? ",nav,header,footer,aside,dialog" : ""), { element: e => e.remove() })
+    .on("*", { element: e => { for (const [n] of [...e.attributes]) { const v = e.getAttribute(n) ?? ""; if (!KEEP.has(n) || ((n === "href" || n === "src") && !safeUrl(v) && !(n === "src" && e.tagName === "img" && isImgData(v)))) e.removeAttribute(n) } } })
     .on("a", { element: e => { const h = e.getAttribute("href"); if (h) e.setAttribute("href", opts.rewriteLinks ? "/?url=" + encodeURIComponent(abs(h)) : abs(h)) } })
-    .on("img", { element: e => { const s = e.getAttribute("src"); if (s) e.setAttribute("src", abs(s)) } })
+    .on("img", { element: e => { const s = e.getAttribute("src"); if (s && !isImgData(s)) e.setAttribute("src", abs(s)) } })
     .on("head", { element: e => { if (opts.rewriteLinks) e.append(STYLE, { html: true }) } })
   const html = await rw.transform(new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } })).text()
   return { html, textLen, scripts }
 }
 
-export async function readPage(base: URL, opts: { rewriteLinks: boolean }): Promise<Read> {
-  const up = await fetch(base, { headers: { "user-agent": "browser-bun-engine/0.1", accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(15000) })
+// Decode the bytes with the page's charset: the Content-Type header first, then a <meta charset> in the first 2 KB, else UTF-8.
+export function decodeHtml(buf: ArrayBuffer, contentType: string): string {
+  let cs = /charset=["']?\s*([\w-]+)/i.exec(contentType)?.[1]
+  if (!cs) cs = /<meta[^>]+charset=["']?\s*([\w-]+)/i.exec(new TextDecoder("latin1").decode(buf.slice(0, 2048)))?.[1]
+  try { return new TextDecoder(cs ?? "utf-8").decode(buf) } catch { return new TextDecoder("utf-8").decode(buf) }   // unknown label: read as UTF-8
+}
+
+/** Redirect hops followed before giving up. Shared by the engine and the MCP path. */
+export const MAX_REDIRECTS = 5
+/** The redirect chain did not end within MAX_REDIRECTS hops. */
+export class TooManyRedirects extends Error {
+  constructor() { super("too many redirects (max " + MAX_REDIRECTS + ")"); this.name = "TooManyRedirects" }
+}
+
+export async function readPage(base: URL, opts: { rewriteLinks: boolean; guard?: boolean; resolve?: Resolver }): Promise<Read> {
+  const init = { headers: { "user-agent": "browser-bun-engine/0.1", accept: "text/html" }, signal: AbortSignal.timeout(15000) }
+  // Redirects are followed by hand (never fetch's own "follow", which has no cap of its own), one hop at a time.
+  // Guarded (MCP) path: check the host before each request and connect to the checked address. Engine path: no host check, as before.
+  let up: Response
+  let u = base
+  for (let hop = 0; ; hop++) {
+    let ip: string | undefined
+    if (opts.guard) {
+      try { ip = await guardUrl(u, opts.resolve) } catch (e) { throw hop ? new Error("redirect blocked: " + (e as Error).message) : e }
+    }
+    const p = pinned(u, ip)   // connect to the address that was just checked (no second DNS lookup)
+    up = await fetch(p.url, { ...init, headers: { ...init.headers, ...p.headers }, tls: p.tls, redirect: "manual" } as RequestInit)
+    const loc = up.status >= 300 && up.status < 400 ? up.headers.get("location") : null
+    if (!loc) break
+    if (hop >= MAX_REDIRECTS) throw new TooManyRedirects()
+    await up.body?.cancel().catch(() => {})
+    u = new URL(loc, u)
+    if (!/^https?:$/.test(u.protocol)) throw new Error("redirect to a non-http(s) URL refused")
+  }
   const ct = up.headers.get("content-type") ?? ""
   if (!ct.includes("html")) throw new Error("Not an HTML page (" + (ct || "unknown type") + ")")
-  const finalUrl = new URL(up.url)
-  return { ...(await strip(up.body, finalUrl, opts)), finalUrl, status: up.status }
+  const finalUrl = u
+  const { bytes, truncated } = await capped(up.body)
+  const html = decodeHtml(await bytes.arrayBuffer(), ct)
+  return { ...(await strip(html, finalUrl, opts)), finalUrl, status: up.status, truncated }
 }
 
 // JS mode. Page JavaScript never runs in this process: the page is rendered by the browser app's WKWebView through Agent
@@ -47,7 +101,7 @@ async function slot<T>(f: () => Promise<T>): Promise<T> {
   try { return await f() } finally { const next = queue.shift(); if (next) next(); else active-- }
 }
 
-export async function readRendered(base: URL, opts: { rewriteLinks?: boolean; timeoutMs?: number } = {}): Promise<Read> {
+export async function readRendered(base: URL, opts: { rewriteLinks?: boolean; timeoutMs?: number; guard?: boolean; resolve?: Resolver } = {}): Promise<Read> {
   if (!/^https?:$/.test(base.protocol)) throw new Error("url must start with http(s)://")
   if (!renderReachable()) throw new RenderUnavailable(OFF)   // never launch the app from here: the user has not asked for JS mode yet
   const timeoutMs = opts.timeoutMs ?? (Number(process.env.BROWSER_RENDER_TIMEOUT_MS) || 8000)
@@ -66,6 +120,11 @@ export async function readRendered(base: URL, opts: { rewriteLinks?: boolean; ti
       const o = typeof v === "string" ? JSON.parse(v) : v
       let finalUrl = base
       try { finalUrl = new URL(o.url) } catch {}
+      // The WebView follows redirects itself, so the engine cannot stop the hop. It can refuse to hand the page back when it ended on a non-public host.
+      if (opts.guard) {
+        if (!/^https?:$/.test(finalUrl.protocol)) throw new Error("redirect blocked: page ended on a non-http(s) URL")
+        try { await guardUrl(finalUrl, opts.resolve) } catch (e) { throw new Error("redirect blocked: " + (e as Error).message) }
+      }
       return { ...(await strip(String(o.html), finalUrl, { rewriteLinks: !!opts.rewriteLinks })), finalUrl, status: 200, rendered: true }
     } finally {
       if (tab) await rpc({ op: "close_tab", tab }, 5000).catch(() => {})

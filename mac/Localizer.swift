@@ -206,12 +206,23 @@ extension NSView {
     func applyLayoutDirection() { userInterfaceLayoutDirection = Localizer.shared.layoutDirection }
 }
 
+/// Removes its notification observer when the view that owns it goes away, so rebuilt rows do not leave observers behind.
+private final class TipObservers {
+    var tokens: [NSObjectProtocol] = []
+    deinit { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
+}
+private var tipObserversKey: UInt8 = 0
+private func tipObservers(_ v: AnyObject) -> TipObservers {
+    if let b = objc_getAssociatedObject(v, &tipObserversKey) as? TipObservers { return b }
+    let b = TipObservers(); objc_setAssociatedObject(v, &tipObserversKey, b, .OBJC_ASSOCIATION_RETAIN_NONATOMIC); return b
+}
+
 /// Sets tooltip and VoiceOver label from one localized string, now and after every language switch.
 final class LocalizedTip {
     static func bind(_ v: NSView, _ key: String, args: [String: Any] = [:]) {
         func set() { let s = L(key, args); v.toolTip = s; v.setAccessibilityLabel(s) }
         set()
-        _ = NotificationCenter.default.addObserver(forName: Localizer.didChange, object: nil, queue: .main) { [weak v] _ in if v != nil { set() } }
+        tipObservers(v).tokens.append(NotificationCenter.default.addObserver(forName: Localizer.didChange, object: nil, queue: .main) { [weak v] _ in if v != nil { set() } })
     }
 }
 
@@ -219,6 +230,6 @@ extension LocalizedTip {
     /// Keeps a text label in step with the language.
     static func text(_ l: NSTextField, _ key: String, args: [String: Any] = [:]) {
         l.stringValue = L(key, args)
-        _ = NotificationCenter.default.addObserver(forName: Localizer.didChange, object: nil, queue: .main) { [weak l] _ in l?.stringValue = L(key, args) }
+        tipObservers(l).tokens.append(NotificationCenter.default.addObserver(forName: Localizer.didChange, object: nil, queue: .main) { [weak l] _ in l?.stringValue = L(key, args) })
     }
 }

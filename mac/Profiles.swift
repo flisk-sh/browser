@@ -125,7 +125,7 @@ final class FliskSignIn: NSObject, WKNavigationDelegate {
         while t.count % 4 != 0 { t += "=" }
         return Data(base64Encoded: t)
     }
-    /// Same rules as flisk-sh/account src/token.js verifyToken: genuine, made for account.flisk.si, not expired.
+    /// Same rules as the account service verifies a token with: genuine, made for account.flisk.si, not expired.
     static func verify(_ token: String?, now: Date = Date(), _ done: @escaping (FliskIdentity?) -> Void) {
         guard let token = token, let key = URL(string: login + "/key") else { return done(nil) }
         URLSession.shared.dataTask(with: key) { d, _, _ in

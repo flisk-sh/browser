@@ -104,6 +104,13 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
         guard let item = item(for: d) else { return }
         item.state = .done
         item.fraction = 1
+        // Mark the file as downloaded from the web, so Gatekeeper checks it on first open. These are the values of
+        // kLSQuarantineTypeKey and kLSQuarantineTypeWebDownload, written as strings to avoid depending on the symbols.
+        if var u = item.destination {
+            var v = URLResourceValues()
+            v.quarantineProperties = ["LSQuarantineType": "LSQuarantineTypeWebDownload"]
+            try? u.setResourceValues(v)
+        }
         finish(item)
         if let u = item.destination { FinderReveal.show([u]) }
     }

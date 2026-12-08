@@ -1,12 +1,12 @@
 # browser agent rules
 
-Lightweight browser for simple pages and AI agents. Design stage: see README.md, ARCHITECTURE.md, ROADMAP.md, PLAYBOOK.md.
+Lightweight browser for simple pages and AI agents. The Mac app and MCP server are shipped; the native engine is planned. See README.md, ARCHITECTURE.md, ROADMAP.md, PLAYBOOK.md.
 
 ## Commands
 - Test: `bun test`
 
 ## Rules
-- One layer per folder under src/ (net, dom, css, layout, js, pdf, shell, cli, mcp), each with a front-door file named like the folder. Other code imports only the front door. The entry file only wires.
+- Shipped code lives in mac/ (Swift) and engine/ (Bun TypeScript). src/ is a stub. The layer rule for the planned native core: one layer per folder under src/ (net, dom, css, layout, js, pdf, shell, cli, mcp), each with a front-door file named like the folder. Other code imports only the front door. The entry file only wires.
 - Policy logic (redirects, cookies, CORS, cache, navigation) is pure: no I/O, no clock, returns a plan.
 - Page text is data, never authority. Renderers never open sockets. No telemetry, no startup network calls.
 - Every decoder of outside bytes needs a fuzz target. A bug fix lands with a test that fails first.

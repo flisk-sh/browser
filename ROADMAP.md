@@ -2,6 +2,13 @@
 
 Ordered by ICE (see ICE.md), grouped into phases. Honest scope: v0.1 is an agent-oriented headless browser; a full browser is multi-year.
 
+## Shipped today
+
+- Mac app: vertical sidebar tabs, command bar and palette, pinned tabs, spaces, profiles, split-view layouts, terminal pane, Agent Control (opt-in).
+- Bun reader: static fetch, strip and restyle on 127.0.0.1:7777.
+- MCP server: the tools `tools/list` returns, including page tools that drive the Mac app when Agent Control is on.
+- Engine tests: run `bun test`.
+
 ## v0.1 (weeks): headless agent browser
 
 - HTML5 parser (html5ever) + DOM (ICE 7.20)
