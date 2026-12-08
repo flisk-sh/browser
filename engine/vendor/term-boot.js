@@ -18,6 +18,7 @@
   function refit() { try { fit.fit(); } catch (e) {} var k = term.cols + "x" + term.rows; if (k !== last) { last = k; post({ t: "resize", cols: term.cols, rows: term.rows }); } }
   new ResizeObserver(refit).observe(document.body);
   window.__term = {
+    paste: function (s) { term.paste(s); },
     out: function (b) { var s = atob(b), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); term.write(a); },
     exit: function (c) { term.write("\r\n\x1b[2m[shell exited " + c + " - press any key to restart]\x1b[0m\r\n"); },
     sel: function () { return term.getSelection(); },

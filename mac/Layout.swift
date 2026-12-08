@@ -66,11 +66,14 @@ extension App {
     var visibleTerminal: Bool { curLayout.spec.hasTerminal }
     var visibleChat: Bool { curLayout.spec.hasChat }
 
-    func applyLayout(_ id: LayoutID) {
+    /// Applies a layout. Asking for the layout already shown does nothing (auto slots, New Agent), except when `force`
+    /// (manual chooser, menu) or on the first call at launch (layoutC is still empty).
+    func applyLayout(_ id: LayoutID, force: Bool = false) {
         guard let root = rootView else { return }
+        if id == curLayout && !force && !layoutC.isEmpty { return }
         let was = curLayout, spec = id.spec
         curLayout = id
-        if ProcessInfo.processInfo.environment["BROWSER_DEMO"] == nil { UserDefaults.standard.set(id.rawValue, forKey: App.layoutKey) }   // demo launches never change the saved layout
+        if ProcessInfo.processInfo.environment["BROWSER_DEMO"] == nil, UserDefaults.standard.string(forKey: App.layoutKey) != id.rawValue { UserDefaults.standard.set(id.rawValue, forKey: App.layoutKey) }   // demo launches never change the saved layout; write only on change
         // sidebar + status bar: only the layouts without a sidebar (Focus, Media) hide them, and leaving them restores them
         let hide = !spec.sidebar, wasHidden = !was.spec.sidebar
         if hide && !wasHidden { sidebarBeforeFocus = sideShown; if sideShown { toggleSidebar() } }
@@ -80,9 +83,12 @@ extension App {
 
         term.setDock(spec.term == .left ? .left : .bottom)
         chat.isHidden = !spec.hasChat
-        NSLayoutConstraint.deactivate(layoutC)
-        layoutC = buildConstraints(root, spec)
-        NSLayoutConstraint.activate(layoutC)
+        // constraints depend only on the terminal and chat sides (not on sidebar or split): rebuild only when those change
+        if layoutC.isEmpty || was.spec.term != spec.term || was.spec.chat != spec.chat {
+            NSLayoutConstraint.deactivate(layoutC)
+            layoutC = buildConstraints(root, spec)
+            NSLayoutConstraint.activate(layoutC)
+        }
         if spec.hasChat {
             chat.ensureLoaded()
             let avail = root.bounds.width - (sideShown ? SB.width : 0) - 10
@@ -195,12 +201,12 @@ extension App {
 
     /// Manual switch (shortcut, menu, chooser). An auto switch only happens when the time slot changes, so a manual
     /// switch holds until the next slot.
-    func switchLayout(_ id: LayoutID, auto: AutoSlot? = nil) {
-        applyLayout(id)
+    func switchLayout(_ id: LayoutID, auto: AutoSlot? = nil, force: Bool = false) {
+        applyLayout(id, force: force)
         let t = auto.map { L("toast.layout_auto", ["key": id.key, "title": id.spec.title, "slot": $0.name]) } ?? L("toast.layout", ["key": id.key, "title": id.spec.title])
         ToastCenter.show(ToastSpec(body: t, id: "layout"))
     }
-    @objc func pickLayout(_ s: NSMenuItem) { if LayoutID.allCases.indices.contains(s.tag) { switchLayout(LayoutID.allCases[s.tag]) } }
+    @objc func pickLayout(_ s: NSMenuItem) { if LayoutID.allCases.indices.contains(s.tag) { switchLayout(LayoutID.allCases[s.tag], force: true) } }
 
     static let autoKey = "layout.auto"
     static var autoOn: Bool { UserDefaults.standard.object(forKey: autoKey) as? Bool ?? true }
@@ -249,7 +255,13 @@ extension App {
         setPane(.chat, on: !visibleChat)
     }
     @objc func focusBrowser() { if tabs.indices.contains(cur) { window.makeFirstResponder(tab.web) } }
-    @objc func revealFiles() { FinderReveal.show([statsURL.deletingLastPathComponent()]) }
+    /// The browser's data folder (stats, favicons, blocked counter). Created on demand so Finder has something to open.
+    func appDataFolder() -> URL {
+        let d = statsURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    @objc func revealFiles() { FinderReveal.show([appDataFolder()]) }
 
     @objc func showChooser() {
         guard let root = window.contentView else { return }
@@ -455,14 +467,14 @@ final class LayoutChooser: Surface {
     }
     private func choose(_ id: LayoutID) {
         UserDefaults.standard.set(true, forKey: App.chosenKey)
-        app?.switchLayout(id)
+        app?.switchLayout(id, force: true)
         dismiss()
     }
     override func keyDown(with e: NSEvent) {
         let all = LayoutID.allCases
         switch e.keyCode {
         case 53: // esc: keep what is there (A on the very first run)
-            if firstRun { UserDefaults.standard.set(true, forKey: App.chosenKey); app?.applyLayout(app?.curLayout ?? .A) }
+            if firstRun { UserDefaults.standard.set(true, forKey: App.chosenKey); app?.applyLayout(app?.curLayout ?? .A, force: true) }
             dismiss(); return
         case 36, 76: choose(all[hi]); return
         case 123: setHi(hi - 1); return

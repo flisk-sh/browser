@@ -199,7 +199,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: launch / UI
-    func applicationDidFinishLaunching(_ n: Notification) { startWindow(); AgentControl.shared.startIfRequested() }
+    func applicationDidFinishLaunching(_ n: Notification) {
+        startWindow(); AgentControl.shared.startIfRequested()
+        // After the first paint: load the terminal page and start its shell, so New Agent does not wait for WebKit, xterm.js, bun or the login shell.
+        DispatchQueue.main.async { [weak self] in self?.term.warm() }
+    }
     /// Builds the window. The main window and each private window run this same setup.
     func startWindow() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820),
@@ -210,7 +214,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         window.isMovableByWindowBackground = true
         TrafficLights.keepAligned(window)
 
-        // Whole window is frosted glass (Dia/Arc look); the page floats on top as a rounded card.
+        // Whole window is frosted glass; the page floats on top as a rounded card.
         let root = NSVisualEffectView()
         root.material = .sidebar; root.blendingMode = .behindWindow; root.state = .active
         window.contentView = root
@@ -240,6 +244,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         bar.translatesAutoresizingMaskIntoConstraints = false
 
         grid.translatesAutoresizingMaskIntoConstraints = false
+        grid.onDelete = { [weak self] ids in self?.closePinned(ids) }
         // a custom box filled with the separator colour: it has no intrinsic height, so the 1 pt constraint below sets it
         sep1.translatesAutoresizingMaskIntoConstraints = false; sep1.boxType = .custom; sep1.borderWidth = 0
         sep1.fillColor = .separatorColor; sep1.contentViewMargins = .zero
@@ -449,7 +454,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         saveWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
     }
     func isAsk(_ s: String) -> Bool { if let c = URLComponents(string: s), c.host == "chat.flisk.si", c.queryItems?.contains(where: { $0.name == "q" }) == true { return true }; return false }
-    func saveNow() {
+    /// Session file writes run here, one at a time and in order. The snapshot is built on the main thread; the atomic write is not.
+    static let sessionWriteQueue = DispatchQueue(label: "browser.session.write", qos: .utility)
+    /// wait: true blocks until the file is written (used at quit, where a late async write would be lost).
+    func saveNow(wait: Bool = false) {
         if benchActive || spaces.isEmpty || isPrivate { return }
         let saved = tabs.filter { tabURL($0).hasPrefix("http") && !isAsk(tabURL($0)) }
         let ids = Set(saved.map { $0.id })
@@ -468,7 +476,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                     "today": mine.filter { !$0.pinned && ($0.folder == nil || !fids.contains($0.folder!)) }.map { $0.id.uuidString }]
         }
         let obj: [String: Any] = ["version": 2, "currentSpace": curSpace.id.uuidString, "spaces": sp, "tabs": tabRows]
-        if let d = try? JSONSerialization.data(withJSONObject: obj) { try? d.write(to: sessionURL, options: .atomic) }
+        guard let d = try? JSONSerialization.data(withJSONObject: obj) else { return }
+        let url = sessionURL   // read on the main thread: it depends on the current profile
+        let write = { () -> Void in do { try d.write(to: url, options: .atomic) } catch {} }
+        if wait { App.sessionWriteQueue.sync(execute: write) } else { App.sessionWriteQueue.async(execute: write) }
     }
     func makeTab(space: UUID) -> Tab {
         let t = Tab(config: config)
@@ -760,7 +771,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         splitTab = nil
         if tab.device.on { applyDevice() } else { tab.web.customUserAgent = UAs.macSafari; arrangeSplit() }
         bar.stringValue = tab.shown
-        reloadSidebar()
+        syncSidebarSelection()
         window.title = tab.title; statusBar.setTitle(tab.title); refreshChrome()
         if let u = tab.pending {
             tab.pending = nil
@@ -814,16 +825,47 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if navShown { rows.append(contentsOf: NavKind.allCases.map { .nav($0) }) }
         for t in v where t.folder == nil || !folders.contains(where: { $0.id == t.folder }) { rows.append(.tab(t, false)) }
     }
+    /// Full rebuild: used when titles, favicons, folders, pins or the row list change.
     func reloadSidebar() {
         guard tabs.indices.contains(cur), curSpace != nil else { return }
         rebuildRows(); table.reloadData()
         let me = tabs[cur]
         if let r = rows.firstIndex(where: { if case .tab(let t, _) = $0 { return t === me }; return false }) { table.selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false) }
         else { table.deselectAll(nil) }
+        updateSidebarHeader(current: me)
+    }
+    /// Called on every tab switch. A full reloadData here rebuilt every visible row view on each switch, so when the row
+    /// list is unchanged only the previously highlighted and newly highlighted rows are reloaded.
+    func syncSidebarSelection() {
+        guard tabs.indices.contains(cur), curSpace != nil else { return }
+        let before = rows, prev = table.selectedRow
+        rebuildRows()
+        let sameShape = !before.isEmpty && before.count == rows.count && zip(before, rows).allSatisfy { sameRow($0, $1) }
+        guard sameShape else { reloadSidebar(); return }
+        let me = tabs[cur]
+        let now = rows.firstIndex(where: { if case .tab(let t, _) = $0 { return t === me }; return false })
+        var dirty = IndexSet()
+        if prev >= 0 && prev < rows.count { dirty.insert(prev) }
+        if let r = now { dirty.insert(r) }
+        if !dirty.isEmpty { table.reloadData(forRowIndexes: dirty, columnIndexes: IndexSet(integer: 0)) }
+        if let r = now { table.selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false) }
+        else { table.deselectAll(nil) }
+        updateSidebarHeader(current: me)
+    }
+    private func sameRow(_ a: Row, _ b: Row) -> Bool {
+        switch (a, b) {
+        case (.folder(let x), .folder(let y)): return x === y
+        case (.tab(let x, let i), .tab(let y, let j)): return x === y && i == j
+        case (.newTab, .newTab): return true
+        case (.nav(let x), .nav(let y)): return x == y
+        default: return false
+        }
+    }
+    private func updateSidebarHeader(current me: Tab) {
         let pins = visible.filter { $0.pinned }
         gridH.constant = SB.gridHeight(pins.count)
         sep1.isHidden = pins.isEmpty; scrollTop.constant = pins.isEmpty ? -3 : 8
-        grid.set(pins.map { ($0, $0 === me) }, onClick: { [weak self] t in if let i = self?.idx(t.id) { self?.show(i) } }, menu: { self.tabMenu($0) })
+        grid.set(pins.map { ($0, $0 === me) }, onClick: { [weak self] t in if let i = self?.idx(t.id) { self?.show(i) } }, menu: { self.tabMenu($0) }, selectionMenu: { self.pinSelectionMenu($0) })
         spaceBtn.attributedTitle = NSAttributedString(string: curSpace.name, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85)])
         dots.count = min(spaces.count, 8); dots.active = spaces.firstIndex { $0 === curSpace } ?? 0
@@ -909,6 +951,34 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         add(t.pinned ? L("ctx.reset_pin") : L("ctx.close"), #selector(menuClose(_:)))
         add(L("ctx.close_others"), #selector(menuCloseOthers(_:)))
         return m
+    }
+    /// Right-click on a multi-selection in the pinned grid: one menu for all selected tiles.
+    func pinSelectionMenu(_ ids: [UUID]) -> NSMenu {
+        let m = NSMenu()
+        let close = m.addItem(withTitle: L("ctx.close_n", ["n": "\(ids.count)"]), action: #selector(menuCloseSelected(_:)), keyEquivalent: ""); close.target = self; close.representedObject = ids
+        let unpin = m.addItem(withTitle: L("ctx.unpin_n", ["n": "\(ids.count)"]), action: #selector(menuUnpinSelected(_:)), keyEquivalent: ""); unpin.target = self; unpin.representedObject = ids
+        return m
+    }
+    @objc func menuCloseSelected(_ s: NSMenuItem) { if let ids = s.representedObject as? [UUID] { closePinned(ids) } }
+    @objc func menuUnpinSelected(_ s: NSMenuItem) {
+        guard let ids = s.representedObject as? [UUID] else { return }
+        for t in tabs where ids.contains(t.id) { t.pinned = false; t.pinnedURL = nil }
+        reloadSidebar(); save()
+        ToastCenter.show(ToastSpec(body: L("toast.unpinned"), id: "pin"))
+    }
+    /// Really closes pinned tabs (unlike closeOrReset, which only resets a pin). Never closes the last tab of the window.
+    func closePinned(_ ids: [UUID]) {
+        let was = tab
+        var gone = tabs.filter { ids.contains($0.id) }
+        if gone.count >= visible.count { gone.removeAll { $0 === was } }   // keep one tab alive
+        guard !gone.isEmpty else { return }
+        let order = orderedVisible(), pos = order.firstIndex { $0 === was } ?? 0
+        tabs.removeAll { t in gone.contains { $0 === t } }
+        if gone.contains(where: { $0 === was }) {
+            let rest = order.filter { t in !gone.contains { $0 === t } }
+            if !rest.isEmpty, let n = idx(rest[min(pos, rest.count - 1)].id) { show(n); save(); return }
+        }
+        cur = tabs.firstIndex { $0 === was } ?? 0; reloadSidebar(); save()
     }
     func tabFrom(_ s: NSMenuItem) -> Tab? { tabs.first { $0.id == (s.representedObject as? UUID) } }
     @objc func menuPin(_ s: NSMenuItem) { if let t = tabFrom(s) { pin(t) } }
@@ -1198,9 +1268,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if let h = r.response as? HTTPURLResponse {
             owner(w)?.status = h.statusCode
             // Bun reader can't render this page (needs JS, or it errored): hand the real URL to WebKit.
-            if h.url?.host == "127.0.0.1", h.value(forHTTPHeaderField: "x-engine-fallback") != nil,
+            if h.url?.host == "127.0.0.1", h.url?.port == 7777, h.value(forHTTPHeaderField: "x-engine-fallback") != nil,
                let c = URLComponents(url: h.url!, resolvingAgainstBaseURL: false),
-               let real = c.queryItems?.first(where: { $0.name == "url" })?.value, let u = URL(string: real), let t = owner(w) {
+               let real = c.queryItems?.first(where: { $0.name == "url" })?.value, let u = URL(string: real), let t = owner(w),
+               ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
                 t.fellBack = true; t.status = 200
                 if t === tab { ToastCenter.show(ToastSpec(body: L("toast.fallback_webkit"), id: "fallback")); refreshChrome() }
                 decisionHandler(.cancel)
@@ -1256,9 +1327,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: local-only stats (~/Library/Application Support/browser/stats.jsonl)
+    /// The folder is created on the first access only; later calls just build the same URL.
+    private static var statsDirMade = false
     var statsURL: URL {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("browser")
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        if !App.statsDirMade { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); App.statsDirMade = true }
         return d.appendingPathComponent("stats.jsonl")
     }
     func record(_ t: Tab, ms: Int, error: String?) {
@@ -1277,9 +1350,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if t.isPrivate { return }   // private loads are not written to the stats log (the browsing history file)
         guard let data = try? JSONSerialization.data(withJSONObject: row), var line = String(data: data, encoding: .utf8) else { return }
         line += "\n"
-        if let h = try? FileHandle(forWritingTo: statsURL) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
-        else { try? line.write(to: statsURL, atomically: true, encoding: .utf8) }
-        if case .today = usage { usage = nil; refreshChips() }   // a failed read stays failed until the user presses Refresh
+        let url = statsURL   // resolved on main (creates the folder once); the append itself runs on the serial write queue
+        App.sessionWriteQueue.async { [weak self] in
+            if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
+            else { try? line.write(to: url, atomically: true, encoding: .utf8) }
+            DispatchQueue.main.async { if case .today = self?.usage { self?.usage = nil; self?.refreshChips() } }   // a failed read stays failed until the user presses Refresh
+        }
     }
     @objc func showStats() {
         addTab(url: nil)
@@ -1353,7 +1429,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         NSApp.terminate(nil)
     }
 
-    func applicationWillTerminate(_ n: Notification) { saveNow(); keepAwake.stop(notify: false); engine?.terminate(); term.terminate() }
+    func applicationWillTerminate(_ n: Notification) { saveNow(wait: true); keepAwake.stop(notify: false); engine?.terminate(); term.terminate() }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 }
 

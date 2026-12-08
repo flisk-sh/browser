@@ -281,6 +281,25 @@ enum SelfTest {
             done(accepted && fired ? .pass("press action ran the tile's click") : .fail("press action did not run onClick"))
         }
 
+        register("pin-grid-shift-select-range") { app, done in
+            // shift-click selects every tile between the anchor and the clicked one; cmd-click toggles one; Delete hands the ids over
+            let tabs = (0..<5).map { _ in app.makeTab(space: app.curSpace.id) }
+            let grid = PinGridView(); grid.frame = NSRect(x: 0, y: 0, width: SB.width, height: 400)
+            grid.set(tabs.map { ($0, false) }, onClick: { _ in }, menu: { _ in NSMenu() })
+            var deleted: [UUID] = []
+            grid.onDelete = { deleted = $0 }
+            grid.select(tabs[1].id, .command)           // anchor on tile 1
+            grid.select(tabs[3].id, .shift)             // range 1...3
+            let range = grid.marked == tabs[1...3].map { $0.id }
+            grid.select(tabs[4].id, .command)           // add tile 4
+            let added = grid.marked.count == 4
+            let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51)
+            if let key = key { grid.keyDown(with: key) }
+            done(range && added && deleted.count == 4 && grid.marked.isEmpty
+                 ? .pass("shift range, cmd toggle and Delete selection work")
+                 : .fail("range=\(range) added=\(added) deleted=\(deleted.count) left=\(grid.marked.count)"))
+        }
+
         register("profile-menu-private-locked") { app, done in
             // a private window has no profile to switch to: its menu offers no enabled profile items
             let c = app.openPrivateWindow(url: nil)
@@ -718,6 +737,119 @@ enum SelfTest {
                 if !was { app.setPane(.terminal, on: false) }   // put the pane back as it was
                 done(shown ? .pass("Terminal row shows the terminal pane") : .fail("terminal pane not shown by the Terminal row"))
             }
+        }
+
+        // menus and panes changed to be real: each control does what its label says, or says why it cannot
+
+        register("files-app-data-folder-exists") { app, done in
+            // Files (Tools row and Tools menu) reveal the browser's data folder: it must exist, and the item must say that
+            let dir = app.appDataFolder()
+            var isDir: ObjCBool = false
+            let exists = FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir) && isDir.boolValue
+            let title = menuItem(action: #selector(App.revealFiles), tag: 0)?.title
+            done(exists && title == L("menu.files")
+                 ? .pass("'\(title ?? "")' reveals \(dir.path)")
+                 : .fail("folder exists \(exists), menu item '\(title ?? "none")'"))
+        }
+
+        register("tasks-menu-opens-statistics") { app, done in
+            // the item is called Statistics because that is what it opens: a statistics tab
+            func find(_ m: NSMenu?) -> NSMenuItem? {
+                for i in m?.items ?? [] {
+                    if i.title == L("menu.tasks") { return i }
+                    if let f = find(i.submenu) { return f }
+                }
+                return nil
+            }
+            let item = find(NSApp.mainMenu)
+            let before = app.tabs.count
+            app.showStats()
+            let opened = app.tabs.count == before + 1 && app.cur == app.tabs.count - 1
+            done(item?.action == #selector(App.showStats) && opened
+                 ? .pass("'\(L("menu.tasks"))' opened a statistics tab")
+                 : .fail("menu item \(item != nil), tabs \(before) -> \(app.tabs.count)"))
+        }
+
+        register("terminal-no-bun-says-why") { app, done in
+            // without Bun the pane shows the install command in place of the shell; it does not stay blank and silent
+            let savedNoBun = TerminalPane.testNoBun
+            TerminalPane.testNoBun = true
+            let started = app.term.launch()
+            let note = app.term.problem
+            let visible = !note.isHidden && app.term.web.isHidden   // the reason replaces the shell
+            let text = note.stringValue
+            TerminalPane.testNoBun = savedNoBun
+            if app.term.proc != nil { app.term.showShell() }
+            done(!started && visible && text.contains(TerminalPane.bunInstall)
+                 ? .pass("pane shows the install command: \(TerminalPane.bunInstall)")
+                 : .fail("started \(started), note visible \(visible), text '\(text)'"))
+        }
+
+        register("terminal-paste-sends-to-shell") { app, done in
+            // Edit > Paste on the terminal reaches the shell as keystrokes (the clipboard is put back afterwards)
+            let pb = NSPasteboard.general
+            let saved = pb.string(forType: .string)
+            pb.clearContents(); pb.setString("selftest paste", forType: .string)
+            var sent: [[String: Any]] = []
+            TerminalPane.sentHook = { sent.append($0) }
+            app.term.web.paste(nil)
+            TerminalPane.sentHook = nil
+            pb.clearContents(); if let s = saved { pb.setString(s, forType: .string) }
+            let want = Data("selftest paste".utf8).base64EncodedString()
+            let got = sent.first { $0["t"] as? String == "in" }?["d"] as? String
+            done(got == want ? .pass("paste reached the shell as keystrokes") : .fail("paste sent \(got ?? "nothing")"))
+        }
+
+        register("new-agent-without-bun-types-nothing") { app, done in
+            // no Bun, no shell: New Agent must not type the command into nothing, and must show the pane with the reason
+            guard let h = Harness.all.first(where: { $0.installed }) else { return done(.fail("no agent CLI installed to test with")) }
+            let d = UserDefaults.standard, key = AgentPrefs.harnessKey
+            let savedPref = d.object(forKey: key)
+            d.set(h.id, forKey: key)
+            let savedNoBun = TerminalPane.testNoBun, wasShown = app.term.shown
+            // a shell already running in the pane is shown as it is: the check only needs the no-Bun path to type nothing
+            let shellRunning = app.term.proc != nil
+            TerminalPane.testNoBun = true
+            var sent: [[String: Any]] = []
+            TerminalPane.sentHook = { sent.append($0) }
+            app.newAgent()
+            TerminalPane.sentHook = nil
+            TerminalPane.testNoBun = savedNoBun
+            if let p = savedPref { d.set(p, forKey: key) } else { d.removeObject(forKey: key) }
+            let chooser = AgentChooser.current != nil
+            let noteShown = !app.term.problem.isHidden
+            let detail = "sent \(sent.count), chooser \(chooser), note shown \(noteShown), was shown \(wasShown), now shown \(app.term.shown), proc \(app.term.proc != nil)"
+            if !wasShown { app.setPane(.terminal, on: false) }
+            done(sent.isEmpty && !chooser && (noteShown || shellRunning)
+                 ? .pass(noteShown ? "nothing typed; pane shows why" : "nothing typed; a shell is already running in the pane")
+                 : .fail(detail))
+        }
+
+        register("agent-install-hint-copies-command") { app, done in
+            // a harness that is not installed: its row copies the install command (the function its row calls)
+            let h = Harness.all[0]
+            let pb = NSPasteboard.general
+            let saved = pb.string(forType: .string)
+            AgentChooser.copyInstallHint(h)
+            let got = pb.string(forType: .string)
+            if let s = saved { pb.clearContents(); pb.setString(s, forType: .string) } else { pb.clearContents() }
+            done(got == h.installHint ? .pass("copied '\(h.installHint)'") : .fail("clipboard has '\(got ?? "nothing")'"))
+        }
+
+        register("language-picker-esc-closes") { app, done in
+            // Esc closes the language picker (no first responder needed: the key goes to the picker itself)
+            guard let root = app.window.contentView else { return done(.fail("no window content")) }
+            let d = UserDefaults.standard, seenKey = "greeter.seen"
+            let savedSeen = d.object(forKey: seenKey)
+            LanguagePicker.show(in: root, app: app)
+            guard let p = LanguagePicker.current else { return done(.fail("picker did not open")) }
+            guard let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else {
+                p.dismiss(animated: false); return done(.fail("could not make the Esc event"))
+            }
+            p.keyDown(with: ev)
+            if let v = savedSeen { d.set(v, forKey: seenKey) } else { d.removeObject(forKey: seenKey) }
+            done(LanguagePicker.current == nil ? .pass("Esc closed the language picker") : .fail("picker still open after Esc"))
         }
 
         // one check per layout key (cmd+opt+A..L): the menu item for it must carry the key, perform it, and store it

@@ -250,6 +250,12 @@ final class LanguagePicker: Surface, NSTextFieldDelegate {
         if all.isEmpty { let n = label(L("lang.none"), size: 13, color: Theme.text3); n.frame = NSRect(x: 2, y: 4, width: 500, height: 18); n.translatesAutoresizingMaskIntoConstraints = true; doc.addSubview(n); headers.append(n) }
         highlight(code: order.indices.contains(pos) ? order[pos].code : "")
     }
+    override var acceptsFirstResponder: Bool { true }
+    /// Esc closes the picker wherever focus is; the search field also handles it through its delegate.
+    override func keyDown(with e: NSEvent) {
+        if e.keyCode == 53 { dismiss(); return }
+        super.keyDown(with: e)
+    }
     func controlTextDidChange(_ n: Notification) { rebuildGrid(filter: search.stringValue) }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         if sel == #selector(NSResponder.insertNewline(_:)) { if let f = cells.first { pick(f.g) }; return true }

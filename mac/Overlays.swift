@@ -176,6 +176,7 @@ enum Fuzzy {
 
 /// Draws a palette row: glyph column, title, subtitle, shortcut. Draw-based so the selection and dashed border follow appearance.
 final class PaletteRow: NSView {
+    static let reuseID = NSUserInterfaceItemIdentifier("palette.row")
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // the first click on an inactive window must work, not just activate it
 
     var item: PaletteItem?
@@ -413,7 +414,10 @@ final class PaletteView: NSView, NSTextFieldDelegate, NSTableViewDataSource, NST
             NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 24), l.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -4)])
             return v
         case .item(let it):
-            let r = PaletteRow(); r.configure(it, selected: row == sel)
+            // reuse a row that scrolled off, as NSTableView intends; every field is set again below
+            let r = (t.makeView(withIdentifier: PaletteRow.reuseID, owner: self) as? PaletteRow) ?? PaletteRow()
+            r.identifier = PaletteRow.reuseID
+            r.configure(it, selected: row == sel)
             r.onHover = { [weak self, weak r] in guard let s = self, r != nil, s.sel != row else { return }; s.select(row, scroll: false) }
             r.onClick = { [weak self] in self?.sel = row; self?.runSelected() }
             return r

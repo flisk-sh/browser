@@ -13,6 +13,17 @@ func engineDir() -> URL {
 }
 
 final class TermWebView: WKWebView {
+    weak var pane: TerminalPane?
+    // Edit > Paste sends the clipboard to the shell directly, as keystrokes, rather than relying on the page's paste path.
+    @objc func paste(_ sender: Any?) {
+        guard let s = NSPasteboard.general.string(forType: .string), !s.isEmpty else { return }
+        // Paste goes through xterm's own paste(), which wraps the text in bracketed-paste markers only when the shell asked for them
+        // (so a shell that has not enabled it shows no stray escape codes) and normalises newlines. ESC is dropped first so the
+        // text cannot end a bracketed paste early.
+        let clean = s.replacingOccurrences(of: "\u{1b}", with: "")
+        guard let d = try? JSONSerialization.data(withJSONObject: [clean]), let arr = String(data: d, encoding: .utf8) else { return }
+        evaluateJavaScript("window.__term&&window.__term.paste(\(arr)[0])")
+    }
     // xterm keeps its selection internally, so route Edit > Copy through the page.
     @objc func copy(_ sender: Any?) {
         evaluateJavaScript("window.__term && window.__term.sel()") { r, _ in
@@ -38,8 +49,20 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     var proc: Process?
     var stdin: FileHandle?
     var pageReady = false
+    /// A line to type into a fresh shell once the page reports ready (see typeWhenReady).
+    var whenReady: String?
     var pending = Data()
+    /// Page JavaScript (shell output) produced before the page reports ready; run in order once it does (see runJS).
+    var queuedJS: [String] = []
+    /// The terminal page loads once per app run; later shells reuse it (see loadPage).
+    var pageLoaded = false
     let pageURL: URL
+    /// Shown in place of the shell when Bun is missing or the shell cannot start. Selectable, so the install command can be copied.
+    let problem = NSTextField(wrappingLabelWithString: "")
+    static let bunInstall = "curl -fsSL https://bun.sh/install | bash"
+    /// Test seams: `testNoBun` makes Bun look missing; `sentHook` receives each message instead of the shell.
+    static var testNoBun = false
+    static var sentHook: (([String: Any]) -> Void)?
 
     init(app: App) {
         self.app = app
@@ -59,6 +82,16 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         web.navigationDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
         web.setValue(false, forKey: "drawsBackground")
+        web.pane = self
+        problem.translatesAutoresizingMaskIntoConstraints = false
+        problem.isSelectable = true; problem.isHidden = true
+        problem.font = .monospacedSystemFont(ofSize: 12, weight: .regular); problem.textColor = NSColor(white: 0.85, alpha: 1)
+        card.addSubview(problem)
+        NSLayoutConstraint.activate([
+            problem.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            problem.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            problem.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+        ])
         card.fill = NSColor(srgbRed: 0x14/255.0, green: 0x14/255.0, blue: 0x14/255.0, alpha: 1)
         card.stroke = Theme.hairline; card.radius = 10; card.clips = true
         addSubview(card); card.addSubview(web)
@@ -101,7 +134,8 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         else { hide() }
     }
     func show() {
-        if proc == nil { launch() }
+        // The shell starts on the next turn, so the pane is laid out and animated before the process spawn and page load.
+        if proc == nil { DispatchQueue.main.async { [weak self] in if let s = self, s.proc == nil { s.launch() } } }
         shown = true; isHidden = false
         NSAnimationContext.runAnimationGroup { c in
             c.duration = 0.18; c.allowsImplicitAnimation = true
@@ -145,8 +179,12 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     override func mouseUp(with e: NSEvent) { UserDefaults.standard.set(Double(paneH), forKey: "termHeight"); UserDefaults.standard.set(Double(paneW), forKey: "termWidth") }
 
     // MARK: engine/term.ts process
-    func launch() {
-        let bun = NSHomeDirectory() + "/.bun/bin/bun"
+    /// Starts engine/term.ts under Bun. Returns false, with the reason shown in the pane, when Bun is missing or will not start.
+    @discardableResult
+    func launch() -> Bool {
+        guard let bun = TerminalPane.bunPath() else {
+            showProblem(L("term.no_bun", ["cmd": TerminalPane.bunInstall])); return false
+        }
         let script = engineDir().appendingPathComponent("term.ts").path
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bun)
@@ -165,26 +203,74 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         p.terminationHandler = { [weak self] _ in DispatchQueue.main.async {
             self?.proc = nil; self?.stdin = nil
             let msg = (try? String(data: JSONSerialization.data(withJSONObject: [L("term.stopped")]), encoding: .utf8)).flatMap { $0 }.map { String($0.dropFirst().dropLast()) } ?? "\"\""
-            self?.web.evaluateJavaScript("window.__term && window.__term.exit(\(msg))")
+            self?.runJS("window.__term && window.__term.exit(\(msg))")
         } }
-        do { try p.run(); proc = p } catch { return }
-        pageReady = false
+        do { try p.run(); proc = p } catch {
+            outP.fileHandleForReading.readabilityHandler = nil
+            stdin = nil
+            showProblem(L("term.failed", ["error": error.localizedDescription])); return false
+        }
+        showShell()
+        loadPage()
+        flushWhenReady()   // the line typed for a new shell goes to the pty now; the shell echoes and runs it when it starts
+        return true
+    }
+
+    /// Startup: starts the shell engine and loads the page before the first New Agent or cmd+J, so neither waits for them.
+    /// Does nothing without Bun (the pane then shows its reason when opened).
+    func warm() {
+        guard proc == nil, TerminalPane.bunPath() != nil else { return }
+        launch()
+    }
+    /// Loads the terminal page once: the WebKit content process and xterm.js. Later launches reuse the loaded page.
+    func loadPage() {
+        guard !pageLoaded else { return }
+        pageLoaded = true
         web.loadFileURL(pageURL, allowingReadAccessTo: pageURL.deletingLastPathComponent())
     }
+    /// Runs page JavaScript now, or queues it until the page reports ready (a warmed shell can print before the page is up).
+    func runJS(_ js: String) {
+        if pageReady { web.evaluateJavaScript(js) } else { queuedJS.append(js); if queuedJS.count > 5000 { queuedJS.removeFirst(1000) } }   // bounded: a page that never reports ready must not grow this forever
+    }
+
+    /// Bun runs the shell. Looked for where the agent launcher looks (PATH and the usual install folders). nil when there is none.
+    /// The last hit is cached; a cached path that has gone is searched again.
+    static var bunFound: String?
+    static func bunPath() -> String? {
+        if testNoBun { return nil }
+        if let b = bunFound, FileManager.default.isExecutableFile(atPath: b) { return b }
+        bunFound = Harness.searchDirs.map { $0 + "/bun" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        return bunFound
+    }
+    /// Types a line into the shell when the page reports ready. A 3s fallback types it anyway, so it never waits forever.
+    func typeWhenReady(_ s: String) {
+        whenReady = s
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.flushWhenReady() }
+    }
+    func flushWhenReady() {
+        guard let s = whenReady else { return }
+        whenReady = nil
+        send(["t": "in", "d": Data(s.utf8).base64EncodedString()])
+    }
+    func showProblem(_ text: String) { problem.stringValue = text; problem.isHidden = false; web.isHidden = true }
+    func showShell() { problem.isHidden = true; web.isHidden = false }
+    /// Types text into the shell, as the page does for keystrokes (base64 on the wire).
+    func sendText(_ s: String) { send(["t": "in", "d": Data(s.utf8).base64EncodedString()]) }
     func consume(_ d: Data) {
         pending.append(d)
         while let i = pending.firstIndex(of: 10) {
             let line = pending.subdata(in: pending.startIndex..<i); pending.removeSubrange(pending.startIndex...i)
             guard let m = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let t = m["t"] as? String else { continue }
             if t == "out", let b = m["d"] as? String, b.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+/=".contains($0)) }) {
-                web.evaluateJavaScript("window.__term&&window.__term.out('\(b)')")
+                runJS("window.__term&&window.__term.out('\(b)')")
             } else if t == "exit" {
                 let c = (m["code"] as? Int) ?? 0
-                web.evaluateJavaScript("window.__term&&window.__term.exit(\(c))")
+                runJS("window.__term&&window.__term.exit(\(c))")
             }
         }
     }
     func send(_ o: [String: Any]) {
+        if let hook = TerminalPane.sentHook { hook(o); return }
         guard let h = stdin, var d = try? JSONSerialization.data(withJSONObject: o) else { return }
         d.append(10); try? h.write(contentsOf: d)
     }
@@ -197,7 +283,11 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         case "in": if let d = b["d"] as? String, d.count < 262144 { send(["t": "in", "d": d]) }
         case "resize": if let c = b["cols"] as? Int, let r = b["rows"] as? Int { send(["t": "resize", "cols": c, "rows": r]) }
         case "open": if let s = b["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme ?? "") { app?.addTab(url: u) }
-        case "ready": pageReady = true; if shown { focus() }
+        case "ready":
+            pageReady = true
+            let queued = queuedJS; queuedJS = []
+            queued.forEach { web.evaluateJavaScript($0) }
+            flushWhenReady(); if shown { focus() }
         default: break
         }
     }

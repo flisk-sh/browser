@@ -349,7 +349,8 @@ extension App {
     // what was counted.
     /// Today's counts from stats.jsonl, or .failed when the file exists but cannot be read. A missing file is zero.
     func readUsage() -> Usage {
-        if FileManager.default.fileExists(atPath: statsURL.path), (try? String(contentsOf: statsURL, encoding: .utf8)) == nil { return .failed }
+        let p = statsURL.path
+        if FileManager.default.fileExists(atPath: p), !FileManager.default.isReadableFile(atPath: p) { return .failed }   // a cheap check: DayStats.today does the counting
         return .today(DayStats.today(from: statsURL, blocked: blockedCounter.today))
     }
     func refreshUsageChip(_ chip: StatusChip) {

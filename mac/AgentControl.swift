@@ -210,7 +210,7 @@ final class AgentControl {
         let op = o["op"] as? String ?? ""
         if ["tabs", "open", "open_tab"].contains(op) { return performCore(o, done) }
         let key: String
-        if ["app_state", "list_controls", "press_control", "menu"].contains(op) { key = "app" }
+        if ["app_state", "list_controls", "press_control", "menu", "select_pins", "click_pin"].contains(op) { key = "app" }
         else {
             let (t, err) = resolveTab(app, o["tab"] as? String)
             guard let tab = t else { return done(fail(err ?? "no tab")) }
@@ -364,7 +364,7 @@ extension AgentControl {
     }
 
     /// Shows ONE confirmation sheet on the main window. The URL never enables anything: only a click on Allow does.
-    /// Ignored while a sheet is up, for 30 s after "Don't allow", and when it is already on.
+    /// Ignored while a sheet is up, for 10 min after "Don't allow", and when it is already on.
     static func requestEnable() {
         guard let app = mainApp, !app.isPrivate, !shared.isOn, !asking, Date() >= denyUntil, let win = app.window else { return }
         asking = true
@@ -374,6 +374,8 @@ extension AgentControl {
         a.addButton(withTitle: L("agent.allow.always"))
         a.addButton(withTitle: L("agent.allow.session"))
         a.addButton(withTitle: L("agent.allow.deny"))
+        a.buttons[0].keyEquivalent = ""       // Return selects "Don't allow", not "Allow always"
+        a.buttons[2].keyEquivalent = "\r"
         currentAlert = a
         NSApp.activate(ignoringOtherApps: true)
         a.beginSheetModal(for: win) { r in
@@ -381,7 +383,7 @@ extension AgentControl {
             switch r {
             case .alertFirstButtonReturn: shared.setEnabled(true, persist: true)
             case .alertSecondButtonReturn: shared.setEnabled(true, persist: false)
-            default: denyUntil = Date().addingTimeInterval(30)
+            default: denyUntil = Date().addingTimeInterval(600)
             }
             app.buildMenu()
         }

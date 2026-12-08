@@ -1,7 +1,8 @@
 // MCP server (stdio, newline-delimited JSON-RPC, zero dependencies) for the browser.
 // Tools: fetch_page, search, open_in_browser, browser_stats, plus list_tabs, get_dom_outline, query_selector, click, fill_form,
 // wait_for, get_console_and_network, assert_text_or_state, accessibility_snapshot (control.ts: drive the real page in the app).
-import { readPage, readRendered, renderReachable, RenderUnavailable, toMarkdown, type Read } from "./reader"
+import { MAX_BODY, readPage, readRendered, renderReachable, RenderUnavailable, toMarkdown, type Read } from "./reader"
+import { guardUrl } from "./netguard"
 import { controlTools, isControlTool, callControl } from "./control"
 import { homedir } from "os"
 import { readFileSync } from "fs"
@@ -26,24 +27,27 @@ tools.push(...controlTools)
 
 const NO_JS = "call enable_agent_control (the user must allow Agent Control in the browser app), then retry with js:true"
 
-async function fetchMd(u: string, js: unknown = "auto") {
+async function fetchMd(u: string | undefined, js: unknown = "auto") {
+  if (!u) throw new Error("url is missing. Pass the page address, for example {\"url\": \"https://example.com\"}")
   const read = { page: readPage, rendered: readRendered, reachable: renderReachable }
   const mode = js === true || js === "true" ? true : js === false || js === "false" ? false : "auto"
   let url: URL
   try { url = new URL(u) } catch { throw new Error("url must start with http(s)://") }
   if (!/^https?:$/.test(url.protocol)) throw new Error("url must start with http(s)://")
+  await guardUrl(url)   // agent-chosen URL: no localhost, private or metadata hosts (BROWSER_ALLOW_PRIVATE_FETCH=1 turns it off)
   let r: Read, note = ""
   if (mode === true) {
-    try { r = await read.rendered(url, {}) } catch (e) { if (e instanceof RenderUnavailable) throw new Error("js:true needs Agent Control, which is not available: " + NO_JS); throw e }
+    try { r = await read.rendered(url, { guard: true }) } catch (e) { if (e instanceof RenderUnavailable) throw new Error("js:true needs Agent Control, which is not available: " + NO_JS); throw e }
   } else {
-    r = await read.page(url, { rewriteLinks: false })
+    r = await read.page(url, { rewriteLinks: false, guard: true })
     if (mode === "auto" && r.textLen < 800 && read.reachable()) {
-      try { r = await read.rendered(url, {}) }
+      try { r = await read.rendered(url, { guard: true }) }
       catch (e) { if (!(e instanceof RenderUnavailable)) note = "> Note: rendering with JavaScript failed (" + String(e).slice(0, 120) + "); showing the static result.\n\n" }
     }
   }
   let md = toMarkdown(r.html)
   if (md.length > MAX) md = md.slice(0, MAX) + "\n\n[truncated at " + MAX + " chars]"
+  if (r.truncated) md += "\n\n[page body truncated at " + MAX_BODY / 1048576 + " MB]"
   const head = r.rendered ? "(rendered with JavaScript in the browser app)\n\n" : ""
   const warn = !r.rendered && r.textLen < 800 && mode !== false
     ? "> Note: very little text found; this page probably needs JavaScript, so the content may be incomplete. To render it: " + NO_JS + ". Or use open_in_browser to see it in WebKit.\n\n"
@@ -53,8 +57,8 @@ async function fetchMd(u: string, js: unknown = "auto") {
 
 async function call(name: string, a: any): Promise<string | { text: string; image: { data: string; mimeType: string } }> {
   if (isControlTool(name)) return callControl(name, a)
-  if (name === "fetch_page") return fetchMd(String(a.url), a.js)
-  if (name === "search") return fetchMd(SEARCH + encodeURIComponent(String(a.query)), a.js)
+  if (name === "fetch_page") return fetchMd(a.url == null ? undefined : String(a.url), a.js)
+  if (name === "search") { if (!a.query) throw new Error("query is missing. Pass the words to search for, for example {\"query\": \"reader mode\"}"); return fetchMd(SEARCH + encodeURIComponent(String(a.query)), a.js) }
   if (name === "open_in_browser") {
     const u = a.url ? String(a.url) : SEARCH + encodeURIComponent(String(a.query ?? ""))
     if (!/^https?:\/\//.test(u)) throw new Error("url must start with http(s)://")

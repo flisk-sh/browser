@@ -8,18 +8,34 @@ import Cocoa
 struct DayStats {
     var loads = 0, errors = 0, fast = 0, blocked = 0
 
+    /// What has been counted so far from the log. The log is append-only, so each open parses only the bytes written since `offset`.
+    private struct Tally { var file: String, day: Int, offset: UInt64, stats: DayStats }
+    private static var tally: Tally?
+
     static func today(from file: URL, blocked: Int) -> DayStats {
-        var s = DayStats()
         let start = Int(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
-        if let text = try? String(contentsOf: file, encoding: .utf8) {
-            for l in text.split(separator: "\n") {
-                guard let o = try? JSONSerialization.jsonObject(with: Data(l.utf8)) as? [String: Any],
-                      let ts = o["ts"] as? Int, ts >= start else { continue }
-                s.loads += 1
-                let bad = o["error"] != nil || (o["status"] as? Int ?? 200) >= 400
-                if bad { s.errors += 1 } else if let ms = o["ms"] as? Int, ms < 1000 { s.fast += 1 }
+        var t: Tally
+        if let c = tally, c.file == file.path, c.day == start { t = c } else { t = Tally(file: file.path, day: start, offset: 0, stats: DayStats()) }
+        guard let h = try? FileHandle(forReadingFrom: file) else { tally = nil; var s = DayStats(); s.blocked = blocked; return s }
+        defer { try? h.close() }
+        let size = h.seekToEndOfFile()
+        if size < t.offset { t = Tally(file: file.path, day: start, offset: 0, stats: DayStats()) }   // the file shrank: count it again
+        if size > t.offset {
+            h.seek(toFileOffset: t.offset)
+            let data = h.readData(ofLength: Int(size - t.offset))
+            if let end = data.lastIndex(of: 0x0A) {   // whole lines only; a line still being written waits for its newline
+                for l in data[...end].split(separator: 0x0A) {
+                    guard let o = try? JSONSerialization.jsonObject(with: Data(l)) as? [String: Any],
+                          let ts = o["ts"] as? Int, ts >= start else { continue }
+                    t.stats.loads += 1
+                    let bad = o["error"] != nil || (o["status"] as? Int ?? 200) >= 400
+                    if bad { t.stats.errors += 1 } else if let ms = o["ms"] as? Int, ms < 1000 { t.stats.fast += 1 }
+                }
+                t.offset += UInt64(end + 1)
             }
         }
+        tally = t
+        var s = t.stats
         s.blocked = blocked
         return s
     }
@@ -31,8 +47,11 @@ final class BlockedCounter {
     let file: URL
     private var day = "", n = 0
     init(file: URL) { self.file = file; load() }
+    // One formatter for the whole run: building a DateFormatter costs far more than formatting with it.
+    private static let keyFormatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f }()
     private static func key() -> String {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f.string(from: Date())
+        let f = keyFormatter; f.timeZone = .current   // read the zone on each call, as a fresh formatter did
+        return f.string(from: Date())
     }
     private func load() {
         if let d = try? Data(contentsOf: file), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
@@ -41,9 +60,14 @@ final class BlockedCounter {
         roll()
     }
     private func roll() { let k = BlockedCounter.key(); if day != k { day = k; n = 0 } }
+    /// The count is written off the main thread. App.sessionWriteQueue is serial and applicationWillTerminate drains it,
+    /// so the last write is never lost at quit.
     func bump(by k: Int) {
         roll(); n += k
-        if let d = try? JSONSerialization.data(withJSONObject: ["day": day, "n": n]) { try? d.write(to: file, options: .atomic) }
+        let row: [String: Any] = ["day": day, "n": n], url = file
+        App.sessionWriteQueue.async {
+            if let d = try? JSONSerialization.data(withJSONObject: row) { try? d.write(to: url, options: .atomic) }
+        }
     }
     var today: Int { roll(); return n }
 }

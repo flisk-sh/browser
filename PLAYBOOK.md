@@ -21,7 +21,7 @@ Source: vercel-labs/fx, a Zig coding-agent CLI, read via GitHub on 2026-11-30. I
 
 ## Conflicts to decide explicitly
 - fx forbids third-party deps; we plan html5ever, rustls, hyper, QuickJS-ng. Keep them, but pin, list, justify each, and make the size budget pay.
-- Language is undecided (docs say Rust, scaffold is bun/TS, fx is Zig). Decide first.
+- Language for the native core is not final: ARCHITECTURE.md plans Rust, and fx is Zig. The shipped code is Swift (`mac/`) and TypeScript on Bun (`engine/`, with a stub in `src/`). Decide before the core starts.
 - fx is single-process; it gives no pattern for the multi-process sandbox.
 
 ## First steps
