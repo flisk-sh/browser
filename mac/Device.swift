@@ -1,8 +1,8 @@
 import Cocoa
 import WebKit
 
-// Responsive device preview: per-tab size + user agent for the page card. Size and UA only; touch events
-// and devicePixelRatio are not emulated. Local only, no network of its own.
+// Responsive device preview: per-tab size + user agent for the page card. Size and UA, plus touch events and
+// an on-screen keyboard from MobileShim (devicePixelRatio is not emulated). Local only, no network of its own.
 
 struct DevicePreset {
     let id: String, name: String, symbol: String, w: CGFloat, h: CGFloat, ua: String?, group: String
@@ -10,6 +10,10 @@ struct DevicePreset {
 }
 
 enum UAs {
+    /// The desktop UA every tab sends. WKWebView's own string stops after "(KHTML, like Gecko)", which reads as a bare
+    /// web view: sites such as GitHub then hide features they only give real browsers (passkeys, for one). A browser
+    /// presents a browser, so this is Safari's shape on the same engine. Device preview overrides it per tab.
+    static let macSafari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"
     static let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
     static let ipad = "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
     static let android = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
@@ -50,20 +54,29 @@ final class DeviceState {
     var effectiveUA: String? { customUA ?? preset?.ua }
 }
 
+/// A label that lets the click reach the pill button under it, so the icon and title sit inside the button and it still opens.
+final class PassThroughLabel: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// Backdrop + 28pt bar + the web view at its CSS size inside a host whose bounds are scaled to fit.
 final class DeviceStage: NSView, NSTextFieldDelegate {
     unowned let app: App
     let backdrop = Surface(), barBG = Surface(), host = NSView(), frameOutline = Surface()
+    /// The device pill: a hover button that holds its icon and title as subviews, hugging them with equal padding.
     let picker = HoverButton(frame: .zero)
+    let pillIcon = NSImageView(), pillTitle = PassThroughLabel()
     let wField = NSTextField(), hField = NSTextField(), times = label("\u{00D7}", size: 12, color: Theme.text3)
     let rotate = HoverButton(symbol: "rotate.right", key: "tip.rotate", args: ["keys": "\u{2325}\u{2318}R"], size: 13, box: 26)
     let ua = HoverButton(symbol: "person.crop.rectangle", key: "tip.ua", size: 13, box: 26)
     let sim = HoverButton(symbol: "iphone.gen3", key: "tip.sim_open", args: ["keys": "\u{21E7}\u{2318}I"], size: 13, box: 26)
     let close = HoverButton(symbol: "xmark", key: "tip.device_exit", args: ["keys": "\u{2325}\u{2318}M"], size: 12, box: 26)
-    let zoom = label("100%", size: 11, color: Theme.text3)
+    let zoom = label("100%", size: 12, color: Theme.text3)
     let uaDot = Surface()
     static let barH: CGFloat = 32
     weak var web: WKWebView?
+    /// The width fields keep 48 pt only while they are editable (Responsive); otherwise they hug their digits.
+    var fieldMinWidth: [NSLayoutConstraint] = []
 
     init(app: App, web: WKWebView) {
         self.app = app; self.web = web
@@ -76,14 +89,20 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
         host.wantsLayer = true; host.autoresizesSubviews = false; host.layer?.masksToBounds = true; host.layer?.cornerRadius = 6
         for v in [backdrop, host, frameOutline, barBG] as [NSView] { addSubview(v) }
         picker.restFill = Theme.hover; picker.hoverFill = Theme.hoverStrong; picker.layer?.cornerRadius = 7
-        picker.imagePosition = .imageLeading
-        picker.widthAnchor.constraint(equalToConstant: 168).isActive = true; picker.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        picker.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        pillIcon.translatesAutoresizingMaskIntoConstraints = false; pillIcon.contentTintColor = Theme.text2
+        pillTitle.translatesAutoresizingMaskIntoConstraints = false; pillTitle.isEditable = false; pillTitle.isBordered = false
+        pillTitle.drawsBackground = false; pillTitle.font = .systemFont(ofSize: 12, weight: .medium); pillTitle.textColor = Theme.text
+        pillTitle.lineBreakMode = .byTruncatingTail; pillTitle.setContentHuggingPriority(.required, for: .horizontal)
+        picker.addSubview(pillIcon); picker.addSubview(pillTitle)
         picker.onClick = { [weak self] in self?.pickPreset() }
         LocalizedTip.bind(picker, "tip.choose_device")
         for f in [wField, hField] {
             f.translatesAutoresizingMaskIntoConstraints = false; f.alignment = .center; f.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-            f.delegate = self; f.widthAnchor.constraint(equalToConstant: 48).isActive = true; f.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            f.delegate = self
         }
+        fieldMinWidth = [wField, hField].map { $0.widthAnchor.constraint(greaterThanOrEqualToConstant: 48) }
+        zoom.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         LocalizedTip.bind(wField, "dev.width"); LocalizedTip.bind(hField, "dev.height")
         rotate.onClick = { [weak self] in self?.app.rotateDevice() }
         ua.onClick = { [weak self] in self?.pickUA() }
@@ -97,6 +116,12 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
         barBG.addSubview(row); barBG.addSubview(right); ua.addSubview(uaDot)
         let line = Surface(); line.fill = Theme.hairline; line.passthrough = true; barBG.addSubview(line)
         NSLayoutConstraint.activate([
+            barBG.topAnchor.constraint(equalTo: topAnchor), barBG.leadingAnchor.constraint(equalTo: leadingAnchor),
+            barBG.trailingAnchor.constraint(equalTo: trailingAnchor), barBG.heightAnchor.constraint(equalToConstant: DeviceStage.barH),
+            pillIcon.leadingAnchor.constraint(equalTo: picker.leadingAnchor, constant: 8), pillIcon.centerYAnchor.constraint(equalTo: picker.centerYAnchor),
+            pillTitle.leadingAnchor.constraint(equalTo: pillIcon.trailingAnchor, constant: 5),
+            pillTitle.centerYAnchor.constraint(equalTo: picker.centerYAnchor),
+            pillTitle.trailingAnchor.constraint(equalTo: picker.trailingAnchor, constant: -8),
             row.leadingAnchor.constraint(equalTo: barBG.leadingAnchor, constant: 10), row.centerYAnchor.constraint(equalTo: barBG.centerYAnchor),
             right.trailingAnchor.constraint(equalTo: barBG.trailingAnchor, constant: -8), right.centerYAnchor.constraint(equalTo: barBG.centerYAnchor),
             uaDot.widthAnchor.constraint(equalToConstant: 6), uaDot.heightAnchor.constraint(equalToConstant: 6),
@@ -113,10 +138,10 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
 
     func sync() {
         let s = state, p = s.preset
-        picker.image = sym(p?.symbol ?? "iphone.gen3", 13, desc: p?.display)
-        picker.attributedTitle = NSAttributedString(string: "  \(p?.display ?? L("dev.device"))", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: Theme.text])
-        picker.contentTintColor = Theme.text2
+        pillIcon.image = sym(p?.symbol ?? "iphone.gen3", 13, desc: p?.display)
+        pillTitle.stringValue = p?.display ?? L("dev.device")
         let resp = p?.id == "responsive"
+        fieldMinWidth.forEach { $0.isActive = resp }
         wField.isEditable = resp; hField.isEditable = resp
         wField.isBordered = resp; hField.isBordered = resp
         wField.drawsBackground = resp; hField.drawsBackground = resp
@@ -136,7 +161,6 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
         super.layout()
         let b = bounds, bh = DeviceStage.barH
         backdrop.frame = b
-        barBG.frame = NSRect(x: 0, y: b.height - bh, width: b.width, height: bh)
         let s = state.size
         guard s.width > 0 else { return }
         let availW = b.width - 40, availH = b.height - bh - 40
@@ -194,7 +218,7 @@ extension App {
     }
     func exitDevice(_ t: Tab) {
         t.device.preset = nil; t.device.customUA = nil; t.device.landscape = false
-        t.web.customUserAgent = nil
+        t.web.customUserAgent = UAs.macSafari
         deviceStage = nil
         t.web.removeFromSuperview()
         container.subviews.forEach { $0.removeFromSuperview() }
@@ -206,7 +230,7 @@ extension App {
     /// Called from show() and after any change: builds or refreshes the stage for the current tab.
     func applyDevice(reload: Bool = false) {
         let t = tab
-        guard t.device.on else { deviceStage = nil; t.web.customUserAgent = nil; return }
+        guard t.device.on else { deviceStage = nil; t.web.customUserAgent = UAs.macSafari; return }
         t.web.customUserAgent = t.device.effectiveUA
         if let s = deviceStage, s.web === t.web, s.superview === container { s.sync() }
         else {

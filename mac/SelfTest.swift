@@ -56,6 +56,10 @@ enum SelfTest {
     private static func run(_ app: App) {
         truncateLog()
         seedChecks(app)
+        // BROWSER_SELFTEST_ONLY=prefix runs just the checks whose id starts with it, for one area after a change to it.
+        if let only = ProcessInfo.processInfo.environment["BROWSER_SELFTEST_ONLY"], !only.isEmpty {
+            checks = checks.filter { $0.id.hasPrefix(only) }
+        }
         dismissOverlays()
         // The checks need the sidebar (New Tab, New Agent, Search, Artifacts) and the quick panel button, which some
         // layouts hide. Start from layout A and put the user's layout back at the end.
@@ -743,6 +747,12 @@ enum SelfTest {
         seedAlign_status(app)
         seedAlign_popovers(app)
         seedAlign_overlays(app)
+        seedFirstClick(app)
+        seedAlign2_device(app)
+        seedAlign2_status(app)
         seedAlign2_sidebar(app)
+        seedAlign2_overlays(app)
+        seedAlign2_popovers(app)
+        seedPasskey(app)
     }
 }

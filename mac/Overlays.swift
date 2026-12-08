@@ -176,6 +176,8 @@ enum Fuzzy {
 
 /// Draws a palette row: glyph column, title, subtitle, shortcut. Draw-based so the selection and dashed border follow appearance.
 final class PaletteRow: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // the first click on an inactive window must work, not just activate it
+
     var item: PaletteItem?
     var selected = false { didSet { needsDisplay = true } }
     var onHover: (() -> Void)?, onClick: (() -> Void)?
@@ -258,7 +260,7 @@ extension NSRect {
     }
 }
 
-final class PaletteTable: NSTableView { override var acceptsFirstResponder: Bool { false } }
+final class PaletteTable: NSTableView { override var acceptsFirstResponder: Bool { false }; override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
 
 final class PaletteView: NSView, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     enum Entry { case header(String), item(PaletteItem) }

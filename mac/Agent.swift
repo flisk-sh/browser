@@ -83,9 +83,9 @@ final class AgentChooser: Surface {
     private var harness: Harness?
     private let card = Surface()
     private let stack = NSStackView()
-    private let heading = label("", size: 17, weight: .semibold)
+    let heading = label("", size: 17, weight: .semibold)
     private let sub = label("", size: 12, color: Theme.text2)
-    private var back: HoverButton?
+    var back: HoverButton?
 
     static func show(in root: NSView, onPick: @escaping (Harness, String) -> Void) {
         guard current == nil else { return }

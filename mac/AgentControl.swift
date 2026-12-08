@@ -105,6 +105,7 @@ final class AgentControl {
             let u = app.config.userContentController
             u.removeAllUserScripts()
             u.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
+            u.addUserScript(MobileShim.script())
             u.addUserScript(Passkeys.script())
         }
     }

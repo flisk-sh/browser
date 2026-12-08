@@ -47,6 +47,8 @@ extension NSView {
 
 /// Layer-backed box. Colours are dynamic NSColors resolved in updateLayer, so light/dark switches just work.
 class Surface: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // the first click on an inactive window must work, not just activate it
+
     var fill: NSColor? { didSet { needsDisplay = true } }
     var stroke: NSColor? { didSet { needsDisplay = true } }
     var strokeWidth: CGFloat = 1
@@ -89,6 +91,10 @@ func sym(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular, de
 
 /// Flat button with a hover fill. Used for toolbar icons, toast close, pill buttons.
 final class HoverButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // NSButton's default alignment insets make its frame taller than the box its constraints set, so a 20 pt button measured 26 pt in its row.
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+
     var onClick: (() -> Void)?
     var restFill: NSColor? { didSet { paint() } }
     var hoverFill: NSColor? = Theme.hover

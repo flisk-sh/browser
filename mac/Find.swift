@@ -7,8 +7,8 @@ import WebKit
 
 final class FindBar: Surface, NSTextFieldDelegate {
     private let page: () -> WKWebView?
-    private let field = NSTextField()
-    private let noMatches = label(L("find.no_matches"), size: 11, color: Theme.bad)
+    let field = NSTextField()
+    let noMatches = label(L("find.no_matches"), size: 11, color: Theme.bad)
     private var generation = 0   // bumped on every search and on hide, so late completions are ignored
 
     init(page: @escaping () -> WKWebView?) {
