@@ -17,7 +17,8 @@ done
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 sh build.sh
 rm -f "$LOG"
-open -n --env BROWSER_SELFTEST=1 "$PWD/build/browser.app"
+# BROWSER_SELFTEST_ONLY=<id prefix> runs one area only, e.g. BROWSER_SELFTEST_ONLY=passkeys sh selftest.sh
+open -n --env BROWSER_SELFTEST=1 --env BROWSER_PASSKEY_TEST=1 --env BROWSER_SELFTEST_ONLY="${BROWSER_SELFTEST_ONLY:-}" "$PWD/build/browser.app"
 i=0
 until [ -f "$LOG" ] && grep -q '^END ' "$LOG"; do
   i=$((i + 1))

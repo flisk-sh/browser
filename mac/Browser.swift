@@ -46,6 +46,7 @@ final class Tab {
     var web: WKWebView {
         if let w = webStore { return w }
         let w = WKWebView(frame: .zero, configuration: config)
+        w.customUserAgent = UAs.macSafari   // a browser UA, not the bare web-view one (passkey support on GitHub needs it)
         webStore = w; onCreate?(w); return w
     }
     var webIfLoaded: WKWebView? { webStore }   // for loops that must not resurrect a tab
@@ -100,7 +101,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     lazy var plus = PlusPopover(app: self)
     var plusBtn: NSButton!
     var tipScheduled = false
-    let table = NSTableView()
+    let table = SidebarTable()
     let tint = TintView()
     let grid = PinGridView()
     let sep1 = NSBox()
@@ -757,7 +758,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         tab.web.frame = container.bounds
         container.addSubview(tab.web)
         splitTab = nil
-        if tab.device.on { applyDevice() } else { tab.web.customUserAgent = nil; arrangeSplit() }
+        if tab.device.on { applyDevice() } else { tab.web.customUserAgent = UAs.macSafari; arrangeSplit() }
         bar.stringValue = tab.shown
         reloadSidebar()
         window.title = tab.title; statusBar.setTitle(tab.title); refreshChrome()

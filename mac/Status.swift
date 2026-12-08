@@ -135,9 +135,25 @@ final class PopHeader: NSView {
 
 // MARK: chip
 
+/// An icon whose layout box is its frame. A symbol image carries alignment insets, so a stack laid out by them put the glyph
+/// 2 pt past the chip's right padding; the chip's padding is measured on the frame, so the frame is the layout box too.
+final class FlatIcon: NSImageView {
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+}
+
+/// A text label whose layout box is its frame: a label cell's inset would otherwise push the chip's count 2 pt past its padding.
+final class FlatLabel: NSTextField {
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+}
+
 final class StatusChip: Pressable {
-    let icon = NSImageView()
-    let text = label("", size: 11.5, weight: .semibold, color: Theme.text2)
+    let icon = FlatIcon()
+    let text: NSTextField = {
+        let t = FlatLabel(labelWithString: "")
+        t.font = .systemFont(ofSize: 11.5, weight: .semibold); t.textColor = Theme.text2
+        t.translatesAutoresizingMaskIntoConstraints = false; t.lineBreakMode = .byTruncatingTail
+        return t
+    }()
     private let dotV = dotView(nil, size: 6), badgeV = dotView(Theme.warn, size: 6)
     var onSecondary: (() -> Void)?
     var base = ""
@@ -150,12 +166,24 @@ final class StatusChip: Pressable {
         text.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold); text.isHidden = true
         dotV.isHidden = true; badgeV.isHidden = true
         let st = NSStackView(views: [icon, dotV, text]); st.orientation = .horizontal; st.spacing = 4; st.alignment = .centerY; st.translatesAutoresizingMaskIntoConstraints = false
+        st.detachesHiddenViews = true   // a hidden dot or count keeps no gap, so the chip's width is its visible content plus padding
         addSubview(st); addSubview(badgeV)
+        // The chip is its content plus 5 pt on each side, so the padding is equal for every glyph. A fixed 24 pt box with the
+        // content pinned to both edges left a wider glyph overhanging the right side (5 pt left, 3 pt right); the 24 pt minimum
+        // is a soft preference that yields to the padding rule.
+        let minW = widthAnchor.constraint(greaterThanOrEqualToConstant: 24); minW.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 20), widthAnchor.constraint(greaterThanOrEqualToConstant: 24),
-            st.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5), st.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5), st.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heightAnchor.constraint(equalToConstant: 20), minW,
+            st.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5), st.centerYAnchor.constraint(equalTo: centerYAnchor),
+            widthAnchor.constraint(equalTo: st.widthAnchor, constant: 10),
             badgeV.centerXAnchor.constraint(equalTo: icon.trailingAnchor, constant: 1), badgeV.centerYAnchor.constraint(equalTo: icon.topAnchor, constant: 1),
         ])
+        // Content is never squeezed below its own width: a squeezed icon or label overhangs the row and breaks the chip's equal padding.
+        for v in [icon, dotV, text] as [NSView] {
+            v.setContentCompressionResistancePriority(.required, for: .horizontal)
+            v.setContentHuggingPriority(.required, for: .horizontal)
+        }
+        st.setContentCompressionResistancePriority(.required, for: .horizontal); st.setHuggingPriority(.required, for: .horizontal)
         setAccessibilityRole(.button); setAccessibilityLabel(l)
     }
     required init?(coder: NSCoder) { fatalError() }

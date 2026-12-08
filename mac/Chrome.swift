@@ -84,7 +84,9 @@ final class PageToolbar: NSView {
             chatAfterTools, chat.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), chat.centerYAnchor.constraint(equalTo: centerYAnchor),
             badge.centerYAnchor.constraint(equalTo: centerYAnchor),
             url.leadingAnchor.constraint(equalTo: box.leadingAnchor), url.trailingAnchor.constraint(equalTo: box.trailingAnchor),
-            url.centerYAnchor.constraint(equalTo: box.centerYAnchor), url.heightAnchor.constraint(equalToConstant: 24),
+            // the text's cap height, not its frame, sits on the box's centre line: the first baseline is half a cap height below it
+            url.firstBaselineAnchor.constraint(equalTo: box.centerYAnchor, constant: NSFont.systemFont(ofSize: 13).capHeight / 2),
+            url.heightAnchor.constraint(equalToConstant: 24),
             line.leadingAnchor.constraint(equalTo: leadingAnchor), line.trailingAnchor.constraint(equalTo: trailingAnchor),
             line.bottomAnchor.constraint(equalTo: bottomAnchor), line.heightAnchor.constraint(equalToConstant: 1),
         ])
@@ -259,7 +261,6 @@ final class StatusBar: Surface {
         if a.bun && !a.fell { engine.dot.fill = Theme.ok; engine.dot.stroke = nil }
         else if a.bun { engine.dot.fill = nil; engine.dot.stroke = Theme.warn; engine.dot.strokeWidth = 1.5 }
         else { engine.dot.fill = Theme.text3; engine.dot.stroke = nil }
-        engine.value.font = .systemFont(ofSize: 11.5, weight: .medium)
         if let e = model.lastError {
             last.value.stringValue = L("st.error"); last.value.textColor = Theme.bad; last.value.toolTip = e
             last.icon.image = sym("exclamationmark.triangle.fill", 11, .medium); last.icon.contentTintColor = Theme.bad

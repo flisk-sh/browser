@@ -21,7 +21,7 @@ One small static binary that can fetch a page, run its JavaScript, and dump it a
 - The linux2wasm/unkernel sandbox is a stretch goal. unkernel is GPL-2.0, so keep it a separate add-on.
 
 ## Passkeys and profiles (mac app)
-Passkeys on every site need an Apple entitlement this build does not have yet; until then a failed passkey prompt offers "Sign in with system browser". Profiles (Option+Cmd+P) isolate cookies and logins, and "Sign in with Flisk" makes one from your account.flisk.si identity. Details and limits: ARCHITECTURE.md.
+Passkeys work on every site: the app is the local passkey provider (Touch ID or login password per sign-in; keys stay in the Keychain, one store per profile), and a build signed with Apple's browser entitlement hands the same calls to WebKit's platform authenticator instead. Profiles (Option+Cmd+P) isolate cookies and logins, and "Sign in with Flisk" makes one from your account.flisk.si identity. Details and limits: ARCHITECTURE.md.
 
 ## Docs
 

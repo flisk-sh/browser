@@ -30,6 +30,10 @@ final class ProfileStore {
         return d
     }
     private var file: URL { base.appendingPathComponent("profiles.json") }
+    /// Where a profile keeps the public metadata of its passkeys. The Default profile keeps the original folder, like session.json.
+    func passkeyFile(_ p: Profile) -> URL {
+        p.isDefault ? base.appendingPathComponent("passkeys.json") : dir(p).appendingPathComponent("passkeys.json")
+    }
     func dir(_ p: Profile) -> URL {
         let d = base.appendingPathComponent("profiles").appendingPathComponent(p.id.uuidString)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
@@ -55,6 +59,7 @@ final class ProfileStore {
         profiles.removeAll { $0.id == p.id }
         if currentID == p.id { currentID = Profile.defaultID }
         persist()
+        Passkeys.forgetKeys(scope: p.id.uuidString, in: passkeyFile(p))   // the folder goes; the Keychain items must too
         try? FileManager.default.removeItem(at: dir(p))
         WKWebsiteDataStore.remove(forIdentifier: p.id) { _ in }
     }
@@ -150,7 +155,8 @@ extension App {
         c.websiteDataStore = privateStore ?? ProfileStore.shared.dataStore(p)   // one configuration per window: a private window's store is its own
         c.userContentController.add(counter, name: TrackerCounter.name)
         c.userContentController.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
-        passkeys.install(in: c.userContentController)
+        c.userContentController.addUserScript(MobileShim.script())
+        passkeys.install(in: c.userContentController, app: self, profile: p, privateMode: isPrivate)
         if !isPrivate && AgentControl.shared.isOn { AgentControl.install(in: c.userContentController) }   // never in a private window
         return c
     }
