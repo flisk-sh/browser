@@ -711,6 +711,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         printItem.target = self; printItem.image = sym("printer", 13, desc: L("menu.print"))
         let pdfItem = tm.addItem(withTitle: L("menu.save_pdf"), action: #selector(savePageAsPDF), keyEquivalent: "")   // File > Save Page as PDF
         pdfItem.target = self; pdfItem.image = sym("doc.richtext", 13, desc: L("menu.save_pdf"))
+        let importItem = tm.addItem(withTitle: L("menu.import"), action: isPrivate ? nil : #selector(importFromBrowser), keyEquivalent: ""); importItem.target = self
         item(tm, L("menu.engine"), #selector(toggleEngine), "e")
         item(tm, L("menu.stats"), #selector(showStats), "y")
         item(tm, L("menu.block"), #selector(toggleBlocking), "b")

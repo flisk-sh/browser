@@ -614,5 +614,16 @@
  "cmd.agent_sub": "Start a coding agent in the terminal",
  "dlg.delete_space_title": "Delete space {name}?",
  "dlg.delete_space_body": "Its {n} tabs and folders are closed. This cannot be undone.",
- "profile.private_locked": "Private windows keep their own data. Profiles are not available here."
+ "profile.private_locked": "Private windows keep their own data. Profiles are not available here.",
+ "menu.import": "Import from Another Browser…",
+ "import.title": "Bring your bookmarks with you",
+ "import.info": "Pick a browser. Bookmarks from Chrome, Dia or Safari, or sidebar tabs from Arc, are added as folders. Passwords, cookies, history and extensions are not imported.",
+ "import.continue": "Continue",
+ "import.choose_file": "Could not read {name} data. Choose its bookmarks file (Arc: StorableSidebar.json).",
+ "import.nothing": "Nothing to import from {name}",
+ "import.where_title": "Import as new profile?",
+ "import.where_body": "Found {n} links in {name}. Add them to a new profile, or to this one. Nothing is replaced.",
+ "import.new_profile": "Import as new profile",
+ "import.this_profile": "Add to this profile",
+ "import.done": "Imported {n} links from {name}"
 }

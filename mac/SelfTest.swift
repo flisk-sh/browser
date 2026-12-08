@@ -880,6 +880,7 @@ enum SelfTest {
         seedAlign_popovers(app)
         seedAlign_overlays(app)
         seedFirstClick(app)
+        seedImport()
         seedAlign2_device(app)
         seedAlign2_status(app)
         seedAlign2_sidebar(app)

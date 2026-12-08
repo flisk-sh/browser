@@ -220,6 +220,7 @@ extension App {
         m.addItem(.separator())
         m.addItem(withTitle: L("profile.new"), action: #selector(newProfile), keyEquivalent: "").target = self
         m.addItem(withTitle: L("profile.sign_in_flisk"), action: #selector(signInWithFlisk), keyEquivalent: "").target = self
+        m.addItem(withTitle: L("menu.import"), action: #selector(importFromBrowser), keyEquivalent: "").target = self
         let del = m.addItem(withTitle: L("profile.delete"), action: #selector(deleteProfile), keyEquivalent: ""); del.target = self
         del.isEnabled = !profile.isDefault
         return m
