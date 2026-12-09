@@ -157,6 +157,7 @@ extension App {
         c.userContentController.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
         c.userContentController.addUserScript(MobileShim.script())
         passkeys.install(in: c.userContentController, app: self, profile: p, privateMode: isPrivate)
+        Autofill.install(in: c.userContentController)
         if !isPrivate && AgentControl.shared.isOn { AgentControl.install(in: c.userContentController) }   // never in a private window
         return c
     }
@@ -221,6 +222,7 @@ extension App {
         m.addItem(withTitle: L("profile.new"), action: #selector(newProfile), keyEquivalent: "").target = self
         m.addItem(withTitle: L("profile.sign_in_flisk"), action: #selector(signInWithFlisk), keyEquivalent: "").target = self
         m.addItem(withTitle: L("menu.import"), action: #selector(importFromBrowser), keyEquivalent: "").target = self
+        m.addItem(withTitle: L("passwords.forget"), action: #selector(forgetPasswords), keyEquivalent: "").target = self
         let del = m.addItem(withTitle: L("profile.delete"), action: #selector(deleteProfile), keyEquivalent: ""); del.target = self
         del.isEnabled = !profile.isDefault
         return m
