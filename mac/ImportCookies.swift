@@ -77,8 +77,10 @@ enum CookieImport {
         var handle: OpaquePointer?, row: OpaquePointer?
         defer { sqlite3_finalize(row); sqlite3_close(handle) }
         let sql = "SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite FROM cookies"
+        // partitioned cookies belong to one embedding site only; WebKit would send them everywhere, so they are left out
         guard sqlite3_open(tmp.appendingPathComponent("Cookies").path, &handle) == SQLITE_OK,
-              sqlite3_prepare_v2(handle, sql, -1, &row, nil) == SQLITE_OK else { return [] }
+              sqlite3_prepare_v2(handle, sql + " WHERE top_frame_site_key = ''", -1, &row, nil) == SQLITE_OK
+                || sqlite3_prepare_v2(handle, sql, -1, &row, nil) == SQLITE_OK else { return [] }
         func text(_ i: Int32) -> String { sqlite3_column_text(row, i).map { String(cString: $0) } ?? "" }
         var out: [HTTPCookie] = []
         while sqlite3_step(row) == SQLITE_ROW {
@@ -95,6 +97,8 @@ enum CookieImport {
                 let date = Date(timeIntervalSince1970: Double(expires) / 1_000_000 - 11_644_473_600)
                 if date <= now { continue }
                 props[.expires] = date
+            } else {
+                props[.expires] = now.addingTimeInterval(30 * 86400)   // WebKit drops session cookies at quit; keep the sign-in a month
             }
             if sqlite3_column_int(row, 6) != 0 { props[.secure] = "TRUE" }
             if sqlite3_column_int(row, 7) != 0 { props[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
@@ -108,15 +112,17 @@ enum CookieImport {
         return out
     }
 
-    /// Off the main thread: the Keychain call waits for the person to answer macOS. Calls back on the main thread.
-    static func load(_ b: BrowserImport, _ done: @escaping ([HTTPCookie]) -> Void) {
+    /// One Keychain question for both. Off the main thread, because it waits for the person; calls back on the main thread.
+    static func loadSecrets(_ b: BrowserImport, cookies wantCookies: Bool, passwords: Bool, _ done: @escaping ([HTTPCookie], [Login]) -> Void) {
+        guard wantCookies || passwords, let s = source(b) else { return done([], []) }
         DispatchQueue.global(qos: .userInitiated).async {
-            var cookies: [HTTPCookie] = []
-            let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-            if let s = source(b), let db = database(support.appendingPathComponent(s.dir)), let k = key(service: s.service) {
-                cookies = read(db, key: k)
+            var cookies: [HTTPCookie] = [], logins: [Login] = []
+            let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support").appendingPathComponent(s.dir)
+            if let k = key(service: s.service) {
+                if wantCookies, let db = database(dir) { cookies = read(db, key: k) }
+                if passwords { logins = Passwords.readAll(dir, key: k) }
             }
-            DispatchQueue.main.async { done(cookies) }
+            DispatchQueue.main.async { done(cookies, logins) }
         }
     }
 }

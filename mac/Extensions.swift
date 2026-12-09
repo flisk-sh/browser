@@ -108,24 +108,16 @@ extension App {
         ExtensionHost.shared.loadAll()
     }
 
-    /// Copies and loads the extensions of a Chromium source, then says what happened.
-    func importExtensions(from source: BrowserImport) {
-        guard source == .chrome || source == .dia else { return }
-        guard #available(macOS 15.4, *) else {
-            ToastCenter.show(ToastSpec(body: L("import.extensions_old"), id: "extensions")); return
-        }
-        let userData = source.folder()
-        let copied = ExtensionImport.copy(ExtensionImport.found(in: userData))
-        guard !copied.isEmpty else {
-            ToastCenter.show(ToastSpec(body: L("import.extensions_none", ["name": source.name]), id: "extensions")); return
-        }
+    /// Copies and loads the extensions of a Chromium source, then hands back one note for the import summary.
+    func importExtensions(from source: BrowserImport, _ done: @escaping (String) -> Void) {
+        guard #available(macOS 15.4, *) else { return done(L("import.extensions_old")) }
+        let copied = ExtensionImport.copy(ExtensionImport.found(in: source.folder()))
+        guard !copied.isEmpty else { return done(L("import.extensions_none", ["name": source.name])) }
         ExtensionHost.shared.loadAll { results in
             let bad = results.filter { !$0.problems.isEmpty }
-            let e = NSAlert(); e.messageText = L("import.extensions_done", ["n": "\(results.count - bad.count)", "name": source.name])
-            if !bad.isEmpty {
-                e.informativeText = L("import.extensions_problems") + "\n" + bad.map { "\($0.name): \($0.problems.first ?? "")" }.joined(separator: "\n")
-            }
-            e.runModal()
+            var note = L("import.extensions_done", ["n": "\(results.count - bad.count)", "name": source.name])
+            if !bad.isEmpty { note += "\n" + L("import.extensions_problems") + "\n" + bad.map { "\($0.name): \($0.problems.first ?? "")" }.joined(separator: "\n") }
+            done(note)
         }
     }
 }
