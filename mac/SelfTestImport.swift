@@ -7,7 +7,7 @@ extension SelfTest {
     static func seedImport() {
         register("import-reads-each-browser-file") { _, done in
             let chrome = #"{"roots":{"bookmark_bar":{"type":"folder","name":"Bar","children":[{"type":"url","name":"A","url":"https://a.test/"},{"type":"url","name":"bad","url":"javascript:alert(1)"}]}}}"#
-            let arc = #"{"sidebar":{"containers":[{"items":["f",{"id":"f","title":"Work"},"t",{"id":"t","parentID":"f","data":{"tab":{"savedTitle":"B","savedURL":"https://b.test/"}}}]}]}}"#
+            let arc = #"{"sidebar":{"containers":[{"spaces":["s",{"title":"Home","containerIDs":["unpinned","u","pinned","p"]}],"items":["p",{"id":"p","childrenIds":["f"]},"f",{"id":"f","title":"Work","childrenIds":["t"]},"t",{"id":"t","data":{"tab":{"savedTitle":"B","savedURL":"https://b.test/"}}},"u",{"id":"u","childrenIds":["x"]},"x",{"id":"x","data":{"tab":{"savedURL":"https://temp.test/"}}}]}]}}"#
             let safari: [String: Any] = ["Children": [["Title": "BookmarksBar", "Children": [["WebBookmarkType": "WebBookmarkTypeLeaf", "URLString": "https://c.test/", "URIDictionary": ["title": "C"]]]]]]
             let plist = (try? PropertyListSerialization.data(fromPropertyList: safari, format: .binary, options: 0)) ?? Data()
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("import-fixture-\(UUID().uuidString)")
@@ -75,7 +75,7 @@ extension SelfTest {
             defer { try? FileManager.default.removeItem(at: file) }
             var db: OpaquePointer?
             sqlite3_open(file.path, &db)
-            sqlite3_exec(db, "CREATE TABLE logins(origin_url,username_value,password_value,blacklisted_by_user); INSERT INTO logins VALUES('https://a.test/login','one',x'\(hex)',0); INSERT INTO logins VALUES('https://a.test/','two',x'\(hex)',0); INSERT INTO logins VALUES('http://a.test/','plain',x'\(hex)',0)", nil, nil, nil)
+            sqlite3_exec(db, "CREATE TABLE logins(origin_url,username_value,password_value,blacklisted_by_user,date_password_modified); INSERT INTO logins VALUES('https://a.test/login','one',x'\(hex)',0,1); INSERT INTO logins VALUES('https://a.test/','two',x'\(hex)',0,1); INSERT INTO logins VALUES('http://a.test/','plain',x'\(hex)',0,1)", nil, nil, nil)
             sqlite3_close(db)
             let got = Passwords.read(file, key: key)
             let ok = got.map { $0.user } == ["one", "two"] && got.allSatisfy { $0.password == "pw" }
@@ -104,6 +104,15 @@ extension SelfTest {
                     }
                 }
             }
+        }
+
+        register("import-keeps-same-named-folders-apart-and-newest-password") { _, done in
+            let json = #"{"roots":{"other":{"name":"O","children":[{"name":"A","children":[{"name":"Docs","children":[{"type":"url","url":"https://a.test/"}]}]},{"name":"B","children":[{"name":"Docs","children":[{"type":"url","url":"https://a.test/"}]}]}]}}}"#
+            let names = BrowserImport.chrome.parse(Data(json.utf8)).map { $0.name }
+            let kept = Passwords.merge([Login(host: "a.test", user: "u", password: "new", changed: 2)], [Login(host: "a.test", user: "u", password: "old", changed: 1)])
+            let ok = names == ["O / A / Docs", "O / B / Docs"] && kept.map { $0.password } == ["new"]
+                && Passwords.matches(kept, scheme: "https", host: "a.test:8443").isEmpty
+            done(ok ? .pass("two Docs folders, newer password kept, other port gets none") : .fail("\(names)"))
         }
 
         register("import-adds-folders-without-touching-open-tabs") { app, done in
