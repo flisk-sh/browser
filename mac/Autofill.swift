@@ -148,7 +148,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     private var offered: [Login] = []
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard !AgentControl.shared.isOn, m.frameInfo.isMainFrame, let w = m.webView,
+        guard m.frameInfo.isMainFrame, let w = m.webView,
               let at = m.body as? [String: Any], let x = at["x"] as? Double, let y = at["y"] as? Double else { return }
         let origin = m.frameInfo.securityOrigin
         guard origin.protocol == "https" else { return }
@@ -161,9 +161,14 @@ final class Autofill: NSObject, WKScriptMessageHandler {
 
     private func offer(_ logins: [Login], in w: WKWebView, x: Double, y: Double) {
         offered = logins
-        guard !offered.isEmpty, !AgentControl.shared.isOn, w.window != nil else { return }
+        guard !offered.isEmpty, w.window != nil else { return }
         web = w
         let menu = NSMenu()
+        if AgentControl.shared.isOn {   // never fill while an agent may be watching the page; say why instead of staying silent
+            menu.addItem(withTitle: L("autofill.agent_on"), action: nil, keyEquivalent: "").isEnabled = false
+            menu.popUp(positioning: nil, at: NSPoint(x: x, y: w.isFlipped ? y : w.bounds.height - y), in: w)
+            return
+        }
         for (i, l) in offered.enumerated() {
             let item = menu.addItem(withTitle: l.user.isEmpty ? l.host : l.user, action: #selector(pick(_:)), keyEquivalent: "")
             item.target = self; item.tag = i

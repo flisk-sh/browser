@@ -642,6 +642,7 @@
  "import.finished": "Import finished",
  "import.limit": "The limit of {n} links was reached; some were left out.",
  "passwords.keychain_refused": "The Keychain refused. Passwords were not changed.",
+ "autofill.agent_on": "Autofill is off while Agent Control is on (Tools > Agent Control)",
  "import.choose_arc": "Could not read Arc data. Choose StorableSidebar.json.",
  "import.choose_safari": "macOS did not allow reading Safari data. Choose Bookmarks.plist.",
  "import.nothing": "Nothing to import from {name}",
