@@ -1,4 +1,7 @@
 import Cocoa
+import CommonCrypto
+import SQLite3
+import WebKit
 
 extension SelfTest {
     static func seedImport() {
@@ -19,7 +22,12 @@ extension SelfTest {
             try? Data(chrome.utf8).write(to: dia.appendingPathComponent("Bookmarks"))
             defer { try? FileManager.default.removeItem(at: home) }
             let diaOK = BrowserImport.dia.load(BrowserImport.dia.files(home: home))?.first?.links.count == 1
-            done(ok && diaOK ? .pass("Dia, Chrome, Arc and Safari fixtures read, script link dropped") : .fail("a fixture was read wrongly"))
+                && BrowserImport.dia.load(BrowserImport.dia.picked(dia.deletingLastPathComponent()))?.first?.links.count == 1
+            try? FileManager.default.moveItem(at: dia.appendingPathComponent("Bookmarks"), to: dia.appendingPathComponent("AccountBookmarks"))
+            let accountOK = BrowserImport.dia.load(BrowserImport.dia.files(home: home))?.first?.links.count == 1
+                && BrowserImport.parseTabs(Data(#"[{"t":"O","u":"https://o.test/","p":false},{"t":"P","u":"https://p.test/","p":true},{"u":"chrome://x"}]"#.utf8), pinned: "P", open: "O")
+                    == [ImportedFolder(name: "P", links: [("P", "https://p.test/")]), ImportedFolder(name: "O", links: [("O", "https://o.test/")])]
+            done(ok && diaOK && accountOK ? .pass("Dia, Chrome, Arc and Safari fixtures read, script link dropped") : .fail("a fixture was read wrongly"))
         }
 
         // fuzz target for the three decoders: damaged and random bytes must not crash
@@ -30,8 +38,72 @@ extension SelfTest {
                 if i % 2 == 0 { for _ in 0..<4 { b[Int.random(in: 0..<b.count)] = UInt8.random(in: 0...255) } }
                 else { b = (0..<Int.random(in: 0..<200)).map { _ in UInt8.random(in: 0...255) } }
                 for s in BrowserImport.allCases { _ = s.parse(Data(b)) }
+                _ = BrowserImport.parseTabs(Data(b), pinned: "P", open: "O")
             }
             done(.pass("3000 inputs per decoder"))
+        }
+
+        register("import-dia-request-times-out-without-freezing") { _, done in
+            var ticked = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ticked = true }
+            BrowserImport.run("delay(30)", timeout: 1) { answer, why in
+                done(ticked && answer == nil && why == "timeout" ? .pass("main thread stayed free; stopped after the limit")
+                                                                  : .fail("ticked=\(ticked) answer=\(answer ?? "nil") why=\(why)"))
+            }
+        }
+
+        register("import-cookies-decrypts-fixture-and-fuzz") { _, done in
+            let key = CookieImport.key(password: Data("fixture".utf8))
+            let blob = Array("v10".utf8) + (CookieImport.crypt(kCCEncrypt, Array("secret".utf8), key: key) ?? [])
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("cookie-fixture-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            var db: OpaquePointer?
+            sqlite3_open(file.path, &db)
+            let hex = blob.map { String(format: "%02x", $0) }.joined()
+            sqlite3_exec(db, "CREATE TABLE cookies(host_key,name,value,encrypted_value,path,expires_utc,is_secure,is_httponly,samesite); INSERT INTO cookies VALUES('.a.test','sid','',x'\(hex)','/',0,1,1,1); INSERT INTO cookies VALUES('.a.test','old','x',x'','/',1,0,0,0)", nil, nil, nil)
+            sqlite3_close(db)
+            let got = CookieImport.read(file, key: key)
+            for _ in 0..<3000 { _ = CookieImport.decrypt(Array("v10".utf8) + (0..<Int.random(in: 0..<80)).map { _ in UInt8.random(in: 0...255) }, host: "a.test", key: key) }
+            let ok = got.count == 1 && got[0].value == "secret" && got[0].isSecure && got[0].isHTTPOnly
+            done(ok ? .pass("one cookie decrypted, expired one skipped, 3000 damaged inputs") : .fail("got \(got.count) cookies"))
+        }
+
+        register("import-passwords-reads-fixture-and-matches-exact-https-host") { _, done in
+            let key = CookieImport.key(password: Data("fixture".utf8))
+            let hex = (Array("v10".utf8) + (CookieImport.crypt(kCCEncrypt, Array("pw".utf8), key: key) ?? [])).map { String(format: "%02x", $0) }.joined()
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("login-fixture-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            var db: OpaquePointer?
+            sqlite3_open(file.path, &db)
+            sqlite3_exec(db, "CREATE TABLE logins(origin_url,username_value,password_value,blacklisted_by_user); INSERT INTO logins VALUES('https://a.test/login','one',x'\(hex)',0); INSERT INTO logins VALUES('https://a.test/','two',x'\(hex)',0); INSERT INTO logins VALUES('http://a.test/','plain',x'\(hex)',0)", nil, nil, nil)
+            sqlite3_close(db)
+            let got = Passwords.read(file, key: key)
+            let ok = got.map { $0.user } == ["one", "two"] && got.allSatisfy { $0.password == "pw" }
+                && Passwords.matches(got, scheme: "https", host: "a.test").count == 2
+                && Passwords.matches(got, scheme: "http", host: "a.test").isEmpty
+                && Passwords.matches(got, scheme: "https", host: "evil.a.test").isEmpty
+            done(ok ? .pass("two https logins; http and other hosts get none") : .fail("got \(got.map { $0.user })"))
+        }
+
+        register("import-autofill-fills-only-its-own-host") { _, done in
+            let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+            w.loadHTMLString("<form><input id=u type=email><input id=p type=password></form>", baseURL: URL(string: "https://a.test/"))
+            func run(_ js: String, _ args: [String: Any], _ then: @escaping (Any?) -> Void) {
+                w.callAsyncJavaScript(js, arguments: args, in: nil, in: Autofill.world) { then(try? $0.get()) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                run("window.fliskFields = { user: document.getElementById('u'), pass: document.getElementById('p') }", [:]) { _ in
+                    run(Autofill.fill, ["host": "other.test", "user": "x", "password": "x"]) { wrong in
+                        run(Autofill.fill, ["host": "a.test", "user": "me@a.test", "password": "pw"]) { _ in
+                            run("return document.getElementById('u').value + '|' + document.getElementById('p').value", [:]) { v in
+                                let ok = (wrong as? Bool) == false && (v as? String) == "me@a.test|pw"
+                                done(ok ? .pass("filled on a.test, refused for another host") : .fail("fields: \(String(describing: v))"))
+                                _ = w
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         register("import-adds-folders-without-touching-open-tabs") { app, done in

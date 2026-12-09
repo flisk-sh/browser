@@ -22,6 +22,7 @@ cat > build/browser.app/Contents/Info.plist <<P
 <dict><key>CFBundleURLName</key><string>si.flisk.browser.web</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array></dict></array>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 <key>LSFileQuarantineEnabled</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>browser asks Dia for its tabs when you import from it.</string>
 </dict></plist>
 P
 # signing. Default is ad hoc, which is fine for running locally and carries NO entitlements, so sites outside this app's own

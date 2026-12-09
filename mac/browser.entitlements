@@ -4,4 +4,5 @@
 <!-- Restricted: Apple grants it on request (macOS browser passkeys form). It only launches when a provisioning profile that carries it
      is embedded, so build.sh adds it only when PROFILE and TEAM_ID are set. See ARCHITECTURE.md, "Passkeys". -->
 <key>com.apple.developer.web-browser.public-key-credential</key><true/>
+  <key>com.apple.security.automation.apple-events</key><true/>
 </dict></plist>
