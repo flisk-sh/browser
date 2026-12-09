@@ -361,6 +361,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         updater.localVersions { [weak self] b, a in self?.updateVersions = (b, a); self?.refreshChips() }
         counter.app = self
         config = makeConfig(profile)
+        loadExtensionsAtLaunch()
         stats.seed(from: statsURL)
         palette.provider = { [weak self] q in self?.paletteItems(query: q) ?? [] }
         palette.onClose = { [weak self] in

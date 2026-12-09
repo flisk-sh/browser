@@ -158,6 +158,7 @@ extension App {
         c.userContentController.addUserScript(MobileShim.script())
         passkeys.install(in: c.userContentController, app: self, profile: p, privateMode: isPrivate)
         Autofill.install(in: c.userContentController)
+        installExtensions(in: c)
         if !isPrivate && AgentControl.shared.isOn { AgentControl.install(in: c.userContentController) }   // never in a private window
         return c
     }

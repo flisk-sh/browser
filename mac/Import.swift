@@ -2,7 +2,7 @@ import Cocoa
 
 // Import from Another Browser: bookmarks from Chrome, Dia and Safari, and the sidebar tabs from Arc, become sidebar folders.
 // Dia keeps its tabs in an encrypted database, so they are asked from the running Dia with Apple events.
-// Read only when asked. No history or extensions. Sign-ins and passwords only if ticked (ImportCookies.swift, Autofill.swift). Imported tabs load on first click.
+// Read only when asked. No history. Extensions only if ticked (Extensions.swift). Sign-ins and passwords only if ticked (ImportCookies.swift, Autofill.swift). Imported tabs load on first click.
 // BrowserImport is pure apart from `files`; the App extension below asks the questions and adds the tabs.
 
 struct ImportedFolder: Equatable {
@@ -168,8 +168,9 @@ extension App {
         pick.addItems(withTitles: BrowserImport.allCases.map { $0.name })
         let signIns = NSButton(checkboxWithTitle: L("import.sign_ins"), target: nil, action: nil); signIns.state = .off
         let passwords = NSButton(checkboxWithTitle: L("import.passwords"), target: nil, action: nil); passwords.state = .off
-        let box = NSStackView(views: [pick, signIns, passwords]); box.orientation = .vertical; box.alignment = .leading; box.spacing = 8
-        box.frame = NSRect(x: 0, y: 0, width: 320, height: 84)
+        let extensions = NSButton(checkboxWithTitle: L("import.extensions"), target: nil, action: nil); extensions.state = .off
+        let box = NSStackView(views: [pick, signIns, passwords, extensions]); box.orientation = .vertical; box.alignment = .leading; box.spacing = 8
+        box.frame = NSRect(x: 0, y: 0, width: 320, height: 110)
         a.accessoryView = box
         a.addButton(withTitle: L("import.continue")); a.addButton(withTitle: L("dlg.cancel"))
         guard a.runModal() == .alertFirstButtonReturn else { return }
@@ -181,6 +182,7 @@ extension App {
                 ToastCenter.show(ToastSpec(body: saved ? L("import.passwords_done", ["n": "\(found.count)", "name": source.name]) : L("import.passwords_none", ["name": source.name]), id: "passwords"))
             }
         }
+        if extensions.state == .on { importExtensions(from: source) }
         let wantsSignIns = signIns.state == .on && CookieImport.source(source) != nil
         var found = source.load(source.files())
         if source == .dia { return askDia(bookmarks: found ?? [], signIns: wantsSignIns) }
