@@ -119,7 +119,7 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
         }
         var sel = pk.authenticatorSelection || {};
         var req = {
-          op: "create", rpId: pk.rp.id, challenge: asB64(pk.challenge),
+          op: "create", rpId: (pk.rp && pk.rp.id) || location.hostname, challenge: asB64(pk.challenge),
           user: { id: asB64(pk.user.id), name: pk.user.name || "", displayName: pk.user.displayName || pk.user.name || "" },
           exclude: (pk.excludeCredentials || []).map(function (c) { return asB64(c.id); }),
           uv: sel.userVerification || "preferred",
@@ -159,7 +159,7 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
           return options && options.mediation === "conditional" ? new Promise(function () {}) : baseGet.apply(creds, arguments);
         }
         var req = {
-          op: "get", rpId: pk.rpId, challenge: asB64(pk.challenge),
+          op: "get", rpId: pk.rpId || location.hostname, challenge: asB64(pk.challenge),
           allow: (pk.allowCredentials || []).map(function (c) { return asB64(c.id); }),
           uv: pk.userVerification || "preferred"
         };

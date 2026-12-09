@@ -175,11 +175,11 @@ extension SelfTest {
         }
     }
 
-    /// A page that asks for a credential this browser does not hold, as a site does for a hardware security key.
+    /// A page that asks for a credential this browser does not hold, as a site does for a hardware security key. It leaves
+    /// rpId out, as npm does: WebAuthn then uses the page's own host.
     static let noKeyPage = #"""
     <!doctype html><html><head><meta charset="utf-8"><title>Security key test</title></head><body><script>
-    navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname,
-      allowCredentials: [{ type: 'public-key', id: crypto.getRandomValues(new Uint8Array(64)), transports: ['usb'] }],
+    navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: crypto.getRandomValues(new Uint8Array(64)), transports: ['usb'] }],
       userVerification: 'discouraged', timeout: 5000 } })
       .then(function () { window.__pkTest = 'resolved'; }, function (e) { window.__pkTest = e.name; });
     </script></body></html>
