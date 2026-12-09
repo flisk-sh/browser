@@ -5,6 +5,22 @@ import WebKit
 
 extension SelfTest {
     static func seedImport() {
+        register("import-extensions-finds-newest-copies-and-rejects-bad-ids") { _, done in
+            let fm = FileManager.default, id = String(repeating: "a", count: 32)
+            let tmp = fm.temporaryDirectory.appendingPathComponent("ext-fixture-\(UUID().uuidString)")
+            defer { try? fm.removeItem(at: tmp) }
+            for v in ["1.0_0", "1.10_0", "1.9_0"] {
+                let d = tmp.appendingPathComponent("Default/Extensions/\(id)/\(v)"); try? fm.createDirectory(at: d, withIntermediateDirectories: true)
+                try? Data(#"{"manifest_version":3,"name":"x","version":"1"}"#.utf8).write(to: d.appendingPathComponent("manifest.json"))
+            }
+            let noManifest = tmp.appendingPathComponent("Default/Extensions/\(String(repeating: "b", count: 32))/1_0"); try? fm.createDirectory(at: noManifest, withIntermediateDirectories: true)
+            let found = ExtensionImport.found(in: tmp)
+            let store = tmp.appendingPathComponent("store")
+            let copied = ExtensionImport.copy(found + [("../evil", found[0].dir)], to: store)
+            let ok = found.count == 1 && found[0].dir.lastPathComponent == "1.10_0" && copied == [id]
+                && ExtensionImport.installed(store: store).map { $0.lastPathComponent } == [id]
+            done(ok ? .pass("newest version found, folder without manifest and path-like id skipped, copy readable") : .fail("found=\(found.count) copied=\(copied)"))
+        }
         register("import-reads-each-browser-file") { _, done in
             let chrome = #"{"roots":{"bookmark_bar":{"type":"folder","name":"Bar","children":[{"type":"url","name":"A","url":"https://a.test/"},{"type":"url","name":"bad","url":"javascript:alert(1)"}]}}}"#
             let arc = #"{"sidebar":{"containers":[{"items":["f",{"id":"f","title":"Work"},"t",{"id":"t","parentID":"f","data":{"tab":{"savedTitle":"B","savedURL":"https://b.test/"}}}]}]}}"#
