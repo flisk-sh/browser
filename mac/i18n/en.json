@@ -307,6 +307,7 @@
  "passkey.create_title": "Create a passkey for {host}?",
  "passkey.fail_action": "Sign in with system browser",
  "passkey.fail_body": "Passkeys do not work for {host} in this browser.",
+ "passkey.nokey_body": "No passkey for {host} is saved in this browser, and security keys do not work here yet.",
  "passkey.use_action": "Use passkey",
  "passkey.use_body": "Then confirm with Touch ID or your Mac password.",
  "passkey.use_title": "Sign in to {host} with a passkey?",

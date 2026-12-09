@@ -140,6 +140,51 @@ extension SelfTest {
         }
     }
 
+    static func seedPasskeyNoKey(_ app: App) {
+        register("passkeys-security-key-request-says-why") { app, done in
+            guard !Passkeys.entitled else { return done(.skip("signed with the Apple entitlement: WebKit's own authenticator is used")) }
+            guard let server = SelfTestPasskeyServer(SelfTest.noKeyPage) else {
+                return done(.fail("could not start the loopback relying-party server"))
+            }
+            ToastCenter.dismiss(id: Passkeys.noKeyToast)
+            app.addTab(url: server.url)
+            let t = app.tab
+            func finish(_ o: Outcome) {
+                server.stop()
+                ToastCenter.dismiss(id: Passkeys.noKeyToast)
+                done(o)
+            }
+            waitLoaded(t, tries: 100) {
+                func poll(_ left: Int) {
+                    guard left > 0 else { return finish(.fail("no result from the test page within 8s")) }
+                    t.web.evaluateJavaScript("window.__pkTest ? JSON.stringify(window.__pkTest) : ''") { v, _ in
+                        let s = v as? String ?? ""
+                        guard !s.isEmpty else {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { poll(left - 1) }
+                            return
+                        }
+                        guard s.contains("NotAllowedError") else { return finish(.fail("the page got \(s), not a NotAllowedError")) }
+                        guard ToastCenter.isShowing(id: Passkeys.noKeyToast) else {
+                            return finish(.fail("the request for a security key was refused without a word to the person"))
+                        }
+                        finish(.pass("a security key request is refused and says why"))
+                    }
+                }
+                poll(40)
+            }
+        }
+    }
+
+    /// A page that asks for a credential this browser does not hold, as a site does for a hardware security key.
+    static let noKeyPage = #"""
+    <!doctype html><html><head><meta charset="utf-8"><title>Security key test</title></head><body><script>
+    navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname,
+      allowCredentials: [{ type: 'public-key', id: crypto.getRandomValues(new Uint8Array(64)), transports: ['usb'] }],
+      userVerification: 'discouraged', timeout: 5000 } })
+      .then(function () { window.__pkTest = 'resolved'; }, function (e) { window.__pkTest = e.name; });
+    </script></body></html>
+    """#
+
     private static func waitLoaded(_ t: Tab, tries: Int, _ done: @escaping () -> Void) {
         if !t.web.isLoading && (t.web.url?.host == "127.0.0.1") { return done() }
         guard tries > 0 else { return done() }

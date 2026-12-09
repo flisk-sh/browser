@@ -887,5 +887,6 @@ enum SelfTest {
         seedAlign2_overlays(app)
         seedAlign2_popovers(app)
         seedPasskey(app)
+        seedPasskeyNoKey(app)
     }
 }

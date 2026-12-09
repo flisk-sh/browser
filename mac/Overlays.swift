@@ -114,6 +114,7 @@ enum ToastCenter {
         host?.addSubview(s, positioned: .above, relativeTo: nil)
         NSAnimationContext.runAnimationGroup { $0.duration = reduceMotion ? 0 : 0.18; tv.animator().alphaValue = 1 }
     }
+    static func isShowing(id: String) -> Bool { byID[id].map { !$0.removed } ?? false }
     static func dismiss(id: String) { if let t = byID[id] { remove(t, animated: true) } }
     private static func remove(_ t: ToastView, animated: Bool) {
         guard !t.removed else { return }

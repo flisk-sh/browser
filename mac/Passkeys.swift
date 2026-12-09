@@ -27,6 +27,7 @@ import Security
 
 final class Passkeys: NSObject, WKScriptMessageHandler {
     static let name = "passkey"
+    static let noKeyToast = "passkey-none"
     static let entitlement = "com.apple.developer.web-browser.public-key-credential"
     fileprivate static let keychainScope = "si.flisk.browser.passkey"
     /// AAGUID of the Flisk browser authenticator. Stable, so relying parties see one consistent authenticator.
@@ -293,6 +294,11 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
                      allow: [String], verify: Bool, bypass: Bool, host: String) {
         let candidates = store.creds.filter { $0.rpId == rpId && (allow.isEmpty || allow.contains($0.id)) }
         guard !candidates.isEmpty else {
+            // A site asking for a hardware security key (npm, GitHub) lands here: with nothing said the button looks dead.
+            // Shown on every attempt: the toast has one id, so a second attempt replaces it instead of stacking.
+            let page = web.url
+            ToastCenter.show(ToastSpec(body: L("passkey.nokey_body", ["host": host]), actionTitle: L("passkey.fail_action"),
+                                       action: { if let p = page { Passkeys.openInSystemBrowser(p) } }, id: Passkeys.noKeyToast))
             return reply(web, id, error: "NotAllowedError", "No passkey for \(rpId) is saved in this browser.")
         }
         choose(candidates, host: host, web: web.window) { [weak self] chosen in
