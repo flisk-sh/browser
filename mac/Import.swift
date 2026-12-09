@@ -14,7 +14,7 @@ struct ImportedFolder: Equatable {
 enum BrowserImport: String, CaseIterable {
     case arc, safari, chrome, dia
 
-    static let maxBytes = 20_000_000, maxLinks = 500, maxDepth = 32
+    static let maxBytes = 20_000_000, maxLinks = 5000, maxDepth = 32
 
     var name: String { rawValue.capitalized }
 
@@ -102,52 +102,80 @@ enum BrowserImport: String, CaseIterable {
         }
     }
 
-    /// Outside bytes in, web links out. Anything unreadable gives no links.
+    /// Outside bytes in, web links out. Anything unreadable gives no links. Folders are told apart by their whole path;
+    /// the short name is used unless two folders share it.
     func parse(_ data: Data) -> [ImportedFolder] {
         guard data.count <= BrowserImport.maxBytes else { return [] }
-        var order: [String] = [], links: [String: [(title: String, url: String)]] = [:], seen = Set<String>()
-        func add(_ folder: String, _ title: Any?, _ url: Any?) {
+        var order: [[String]] = [], links: [[String]: [(title: String, url: String)]] = [:], seen = Set<[String]>()
+        func add(_ path: [String], _ title: Any?, _ url: Any?) {
             guard seen.count < BrowserImport.maxLinks, let s = url as? String, let u = URL(string: s),
-                  ["http", "https"].contains(u.scheme ?? ""), seen.insert(folder + "\n" + s).inserted else { return }
-            if links[folder] == nil { order.append(folder); links[folder] = [] }
+                  ["http", "https"].contains(u.scheme ?? ""), seen.insert(path + [s]).inserted else { return }
+            if links[path] == nil { order.append(path); links[path] = [] }
             let t = title as? String ?? ""
-            links[folder]?.append((t.isEmpty ? (u.host ?? s) : t, s))
+            links[path]?.append((t.isEmpty ? (u.host ?? s) : t, s))
         }
         switch self {
         case .chrome, .dia:
-            func walk(_ node: [String: Any], _ folder: String, _ depth: Int) {
+            func walk(_ node: [String: Any], _ path: [String], _ depth: Int) {
                 guard depth < BrowserImport.maxDepth else { return }
-                if node["type"] as? String == "url" { return add(folder, node["name"], node["url"]) }
-                let name = node["name"] as? String ?? folder
-                for c in node["children"] as? [[String: Any]] ?? [] { walk(c, name, depth + 1) }
+                if node["type"] as? String == "url" { return add(path, node["name"], node["url"]) }
+                let next = (node["name"] as? String).map { path + [$0] } ?? path
+                for c in node["children"] as? [[String: Any]] ?? [] { walk(c, next, depth + 1) }
             }
             let roots = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["roots"] as? [String: Any] ?? [:]
-            for k in ["bookmark_bar", "other", "synced"] { if let n = roots[k] as? [String: Any] { walk(n, "", 0) } }
+            for k in ["bookmark_bar", "other", "synced"] { if let n = roots[k] as? [String: Any] { walk(n, [], 0) } }
         case .safari:
-            func walk(_ node: [String: Any], _ folder: String, _ depth: Int) {
+            func walk(_ node: [String: Any], _ path: [String], _ depth: Int) {
                 guard depth < BrowserImport.maxDepth else { return }
                 if node["WebBookmarkType"] as? String == "WebBookmarkTypeLeaf" {
-                    return add(folder, (node["URIDictionary"] as? [String: Any])?["title"], node["URLString"])
+                    return add(path, (node["URIDictionary"] as? [String: Any])?["title"], node["URLString"])
                 }
-                var name = node["Title"] as? String ?? folder
+                let name = node["Title"] as? String ?? ""
                 if name == "com.apple.ReadingList" { return }
-                if name == "BookmarksBar" || name == "BookmarksMenu" { name = "" }
-                for c in node["Children"] as? [[String: Any]] ?? [] { walk(c, name, depth + 1) }
+                let next = ["", "BookmarksBar", "BookmarksMenu"].contains(name) ? path : path + [name]
+                for c in node["Children"] as? [[String: Any]] ?? [] { walk(c, next, depth + 1) }
             }
-            if let root = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] { walk(root, "", 0) }
+            if let root = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] { walk(root, [], 0) }
         case .arc:
+            // Saved things only: favourites and each space's pinned tree, in sidebar order. Temporary tabs are left behind.
             let top = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["sidebar"] as? [String: Any]
             for c in top?["containers"] as? [[String: Any]] ?? [] {
-                let items = (c["items"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }   // ids and objects alternate
-                var titles: [String: String] = [:]
-                for i in items { if let id = i["id"] as? String, let t = i["title"] as? String { titles[id] = t } }
-                for i in items {
-                    guard let tab = (i["data"] as? [String: Any])?["tab"] as? [String: Any] else { continue }
-                    add((i["parentID"] as? String).flatMap { titles[$0] } ?? "", (i["title"] as? String) ?? tab["savedTitle"] as? String, tab["savedURL"])
+                let objects = { (k: String) in (c[k] as? [Any] ?? []).compactMap { $0 as? [String: Any] } }   // ids and objects alternate
+                var items: [String: [String: Any]] = [:], visited = Set<String>()
+                for i in objects("items") { if let id = i["id"] as? String { items[id] = i } }
+                func walk(_ id: String, _ path: [String], _ depth: Int) {
+                    guard depth < BrowserImport.maxDepth, visited.insert(id).inserted, let i = items[id] else { return }
+                    if let tab = (i["data"] as? [String: Any])?["tab"] as? [String: Any] {
+                        return add(path, (i["title"] as? String) ?? tab["savedTitle"] as? String, tab["savedURL"])
+                    }
+                    let next = (i["title"] as? String).map { path + [$0] } ?? path
+                    for child in i["childrenIds"] as? [String] ?? [] { walk(child, next, depth + 1) }
+                }
+                for id in c["topAppsContainerIDs"] as? [Any] ?? [] { if let id = id as? String { walk(id, ["Favorites"], 0) } }
+                for space in objects("spaces") {
+                    let ids = space["containerIDs"] as? [Any] ?? []
+                    for (n, marker) in ids.enumerated() where marker as? String == "pinned" && n + 1 < ids.count {
+                        if let id = ids[n + 1] as? String { walk(id, [space["title"] as? String ?? "Arc"], 0) }
+                    }
                 }
             }
         }
-        return order.map { ImportedFolder(name: $0, links: links[$0] ?? []) }
+        let names = order.map { $0.last ?? "" }
+        return order.enumerated().map { n, path in
+            let shared = names.filter { $0 == names[n] }.count > 1
+            return ImportedFolder(name: shared ? path.joined(separator: " / ") : names[n], links: links[path] ?? [])
+        }
+    }
+
+    /// Several files (profiles, account bookmarks) share folders of the same name, each link once.
+    static func merge(_ all: [ImportedFolder]) -> [ImportedFolder] {
+        var out: [ImportedFolder] = []
+        for f in all {
+            guard let i = out.firstIndex(where: { $0.name == f.name }) else { out.append(f); continue }
+            let have = Set(out[i].links.map { $0.url })
+            out[i].links += f.links.filter { !have.contains($0.url) }
+        }
+        return out
     }
 
     /// nil when no file could be read (missing, or macOS refused: Safari's folder needs permission).
@@ -156,104 +184,134 @@ enum BrowserImport: String, CaseIterable {
             guard let size = (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= BrowserImport.maxBytes else { return nil }
             return try? Data(contentsOf: u)
         }
-        return datas.isEmpty ? nil : datas.flatMap { parse($0) }
+        return datas.isEmpty ? nil : BrowserImport.merge(datas.flatMap { parse($0) })
     }
 }
 
+/// Greys out the two secret checkboxes for a browser they do not apply to.
+private final class SourcePicker: NSObject {
+    let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+    var boxes: [NSButton] = []
+    var source: BrowserImport { BrowserImport.allCases[max(0, popup.indexOfSelectedItem)] }
+    @objc func changed() {
+        for b in boxes { b.isEnabled = CookieImport.source(source) != nil; if !b.isEnabled { b.state = .off } }
+    }
+}
+
+/// What the person asked for, fixed when they asked.
+private struct ImportRequest { var source: BrowserImport; var signIns: Bool; var passwords: Bool; var profile: UUID }
+
 extension App {
+    private static var importing = false   // one at a time: Dia and the Keychain answer late
+
     @objc func importFromBrowser() {
-        guard !isPrivate else { return }
+        guard !isPrivate, !App.importing else { return }
         let a = NSAlert(); a.messageText = L("import.title"); a.informativeText = L("import.info")
-        let pick = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
-        pick.addItems(withTitles: BrowserImport.allCases.map { $0.name })
-        let signIns = NSButton(checkboxWithTitle: L("import.sign_ins"), target: nil, action: nil); signIns.state = .off
-        let passwords = NSButton(checkboxWithTitle: L("import.passwords"), target: nil, action: nil); passwords.state = .off
-        let box = NSStackView(views: [pick, signIns, passwords]); box.orientation = .vertical; box.alignment = .leading; box.spacing = 8
+        let picker = SourcePicker()
+        picker.popup.addItems(withTitles: BrowserImport.allCases.map { $0.name })
+        picker.popup.target = picker; picker.popup.action = #selector(SourcePicker.changed)
+        picker.boxes = [NSButton(checkboxWithTitle: L("import.sign_ins"), target: nil, action: nil),
+                        NSButton(checkboxWithTitle: L("import.passwords"), target: nil, action: nil)]
+        picker.changed()
+        let box = NSStackView(views: [picker.popup] + picker.boxes); box.orientation = .vertical; box.alignment = .leading; box.spacing = 8
         box.frame = NSRect(x: 0, y: 0, width: 320, height: 84)
         a.accessoryView = box
         a.addButton(withTitle: L("import.continue")); a.addButton(withTitle: L("dlg.cancel"))
         guard a.runModal() == .alertFirstButtonReturn else { return }
-        let source = BrowserImport.allCases[max(0, pick.indexOfSelectedItem)]
-
-        if passwords.state == .on && CookieImport.source(source) != nil {
-            Passwords.load(source) { found in
-                let saved = !found.isEmpty && Passwords.add(found)
-                ToastCenter.show(ToastSpec(body: saved ? L("import.passwords_done", ["n": "\(found.count)", "name": source.name]) : L("import.passwords_none", ["name": source.name]), id: "passwords"))
-            }
-        }
-        let wantsSignIns = signIns.state == .on && CookieImport.source(source) != nil
-        var found = source.load(source.files())
-        if source == .dia { return askDia(bookmarks: found ?? [], signIns: wantsSignIns) }
+        let r = ImportRequest(source: picker.source, signIns: picker.boxes[0].state == .on, passwords: picker.boxes[1].state == .on,
+                              profile: ProfileStore.shared.currentID)
+        var found = r.source.load(r.source.files())
+        if r.source == .dia { return askDia(r, bookmarks: found ?? []) }
         if found == nil {   // choosing the file by hand is also what grants access to it
-            let p = NSOpenPanel(); p.message = L("import.choose_" + (source == .arc ? "arc" : source == .safari ? "safari" : "folder"), ["name": source.name]); p.showsHiddenFiles = true
-            p.directoryURL = source.folder()
-            p.canChooseDirectories = source == .chrome
+            let p = NSOpenPanel(); p.message = L("import.choose_" + (r.source == .arc ? "arc" : r.source == .safari ? "safari" : "folder"), ["name": r.source.name]); p.showsHiddenFiles = true
+            p.directoryURL = r.source.folder()
+            p.canChooseDirectories = r.source == .chrome
             guard p.runModal() == .OK, let u = p.url else { return }
-            found = source.load(source.picked(u))
+            found = r.source.load(r.source.picked(u))
         }
-        finishImport(found, from: source, signIns: wantsSignIns)
+        chooseDestination(r, found ?? [])
     }
 
-    private func finishImport(_ found: [ImportedFolder]?, from source: BrowserImport, signIns: Bool) {
-        guard signIns else { return addLinks(found, from: source) }
-        CookieImport.load(source) { [weak self] cookies in
-            guard let self = self else { return }
-            guard !cookies.isEmpty else {
-                let e = NSAlert(); e.messageText = L("import.no_sign_ins", ["name": source.name]); e.informativeText = L("import.no_sign_ins_info"); e.runModal()
-                return self.addLinks(found, from: source)
+    /// Asks first, reads secrets after: Cancel here means nothing at all is imported.
+    private func chooseDestination(_ r: ImportRequest, _ found: [ImportedFolder]) {
+        guard !found.isEmpty || r.signIns || r.passwords else {
+            ToastCenter.show(ToastSpec(body: L("import.nothing", ["name": r.source.name]), id: "import")); return
+        }
+        var newProfile = r.signIns   // sign-ins always get their own profile, so no existing login is overwritten
+        if !r.signIns && !found.isEmpty {
+            let n = found.reduce(0) { $0 + $1.links.count }
+            let b = NSAlert(); b.messageText = L("import.where_title"); b.informativeText = L("import.where_body", ["n": "\(n)", "name": r.source.name])
+            b.addButton(withTitle: L("import.new_profile")); b.addButton(withTitle: L("import.this_profile")); b.addButton(withTitle: L("dlg.cancel"))
+            b.buttons[0].keyEquivalent = ""   // this can appear late; a stray Return must not accept it
+            switch b.runModal() {
+            case .alertFirstButtonReturn: newProfile = true
+            case .alertSecondButtonReturn: break
+            default: return
             }
-            // sign-ins always get their own profile, so no existing login is overwritten
-            let p = Profile(id: UUID(), name: source.name, emoji: App.profileEmoji[0], colour: "brown")
-            ProfileStore.shared.add(p); self.switchProfile(p)
-            let store = self.config.websiteDataStore.httpCookieStore, group = DispatchGroup()
-            for c in cookies { group.enter(); store.setCookie(c) { group.leave() } }
-            group.notify(queue: .main) {
-                self.addImported(found ?? [], from: source)
-                ToastCenter.show(ToastSpec(body: L("import.sign_ins_done", ["n": "\(cookies.count)", "name": source.name]), id: "import"))
-            }
+        }
+        App.importing = true
+        CookieImport.loadSecrets(r.source, cookies: r.signIns, passwords: r.passwords) { [weak self] cookies, logins in
+            guard let self = self else { App.importing = false; return }
+            self.apply(r, found, cookies: cookies, logins: logins, newProfile: newProfile && (!r.signIns || !cookies.isEmpty))
         }
     }
 
-    private func addLinks(_ found: [ImportedFolder]?, from source: BrowserImport) {
-        guard let folders = found, !folders.isEmpty else {
-            ToastCenter.show(ToastSpec(body: L("import.nothing", ["name": source.name]), id: "import")); return
+    private func apply(_ r: ImportRequest, _ found: [ImportedFolder], cookies: [HTTPCookie], logins: [Login], newProfile: Bool) {
+        var notes: [String] = []
+        if r.passwords {
+            if logins.isEmpty { notes.append(L("import.passwords_none", ["name": r.source.name])) }
+            else if Passwords.add(logins) { notes.append(L("import.passwords_done", ["n": "\(logins.count)", "name": r.source.name])) }
+            else { notes.append(L("passwords.keychain_refused")) }
         }
-
-        let n = folders.reduce(0) { $0 + $1.links.count }
-        let b = NSAlert(); b.messageText = L("import.where_title"); b.informativeText = L("import.where_body", ["n": "\(n)", "name": source.name])
-        b.addButton(withTitle: L("import.new_profile")); b.addButton(withTitle: L("import.this_profile")); b.addButton(withTitle: L("dlg.cancel"))
-        switch b.runModal() {
-        case .alertFirstButtonReturn:
-            let p = Profile(id: UUID(), name: source.name, emoji: App.profileEmoji[0], colour: "brown")
+        if newProfile {
+            let p = Profile(id: UUID(), name: r.source.name, emoji: App.profileEmoji[0], colour: "brown")
             ProfileStore.shared.add(p); switchProfile(p)
-        case .alertSecondButtonReturn: break
-        default: return
+        } else if let p = ProfileStore.shared.profiles.first(where: { $0.id == r.profile }) {
+            switchProfile(p)   // no-op unless the person moved elsewhere while we waited
         }
-        addImported(folders, from: source)
-        ToastCenter.show(ToastSpec(body: L("import.done", ["n": "\(n)", "name": source.name]), id: "import"))
+        let store = config.websiteDataStore.httpCookieStore, group = DispatchGroup()
+        for c in cookies { group.enter(); store.setCookie(c) { group.leave() } }
+        group.notify(queue: .main) {
+            App.importing = false
+            if !found.isEmpty {
+                self.addImported(found, from: r.source)
+                let n = found.reduce(0) { $0 + $1.links.count }
+                notes.append(L("import.done", ["n": "\(n)", "name": r.source.name]))
+                if n >= BrowserImport.maxLinks { notes.append(L("import.limit", ["n": "\(BrowserImport.maxLinks)"])) }
+            }
+            if r.signIns {
+                notes.append(cookies.isEmpty ? L("import.no_sign_ins", ["name": r.source.name]) : L("import.sign_ins_done", ["n": "\(cookies.count)", "name": r.source.name]))
+            }
+            let a = NSAlert(); a.messageText = L("import.finished"); a.informativeText = notes.joined(separator: "\n")
+            a.beginSheetModal(for: self.window) { _ in }
+        }
     }
 
     /// The window stays usable while Dia answers. macOS asks for permission the first time.
-    private func askDia(bookmarks: [ImportedFolder], signIns: Bool) {
+    private func askDia(_ r: ImportRequest, bookmarks: [ImportedFolder]) {
+        App.importing = true
         ToastCenter.show(ToastSpec(body: L("import.dia_reading"), id: "import"))
         BrowserImport.run(BrowserImport.diaScript, timeout: 60) { [weak self] answer, why in
+            App.importing = false
             guard let self = self else { return }
+            var found = bookmarks
             if let a = answer, a != "not-running" {
-                let tabs = BrowserImport.parseTabs(Data(a.utf8), pinned: L("import.dia_pinned"), open: L("import.dia_open"))
-                return self.finishImport(tabs + bookmarks, from: .dia, signIns: signIns)
+                found = BrowserImport.parseTabs(Data(a.utf8), pinned: L("import.dia_pinned"), open: L("import.dia_open")) + bookmarks
+            } else if bookmarks.isEmpty {
+                let e = NSAlert(); e.messageText = L("import.nothing", ["name": "Dia"])
+                e.informativeText = answer != nil ? L("import.dia_not_running") : why == "timeout" ? L("import.dia_timeout") : L("import.dia_failed", ["error": why])
+                e.runModal()
+                if !r.signIns && !r.passwords { return }
             }
-            if !bookmarks.isEmpty { return self.finishImport(bookmarks, from: .dia, signIns: signIns) }
-            if signIns { return self.finishImport([], from: .dia, signIns: true) }
-            let e = NSAlert(); e.messageText = L("import.nothing", ["name": "Dia"])
-            e.informativeText = answer != nil ? L("import.dia_not_running") : why == "timeout" ? L("import.dia_timeout") : L("import.dia_failed", ["error": why])
-            e.runModal()
+            self.chooseDestination(r, found)
         }
     }
 
     @objc func forgetPasswords() {
         let a = NSAlert(); a.messageText = L("passwords.forget_title")
         a.addButton(withTitle: L("dlg.delete")); a.addButton(withTitle: L("dlg.cancel"))
-        if a.runModal() == .alertFirstButtonReturn { Passwords.forget() }
+        guard a.runModal() == .alertFirstButtonReturn, !Passwords.forget() else { return }
+        ToastCenter.show(ToastSpec(body: L("passwords.keychain_refused"), id: "passwords"))
     }
 
     /// Adds only: nothing already open is changed or removed. Tabs stay unloaded until shown.

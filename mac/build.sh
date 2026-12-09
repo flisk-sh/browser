@@ -40,5 +40,7 @@ if [ "$SIGN_ID" != "-" ] && [ -n "$PROFILE" ] && [ -n "$TEAM_ID" ]; then
 fi
 if [ "$SIGN_ID" = "-" ]; then codesign --force --sign - "$APP"
 elif [ -f "$ENT" ]; then codesign --force --options runtime --timestamp --sign "$SIGN_ID" --entitlements "$ENT" "$APP"
-else codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"; fi
+else   # no passkey profile: still sign in the Apple events entitlement, which the Dia import needs
+  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.automation.apple-events</key><true/></dict></plist>' > build/events.entitlements
+  codesign --force --options runtime --timestamp --sign "$SIGN_ID" --entitlements build/events.entitlements "$APP"; fi
 echo built mac/build/browser.app
