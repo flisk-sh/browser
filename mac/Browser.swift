@@ -642,6 +642,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         }
         cmd("new", L("cmd.new"), "plus", "⌘T") { [weak self] in self?.newTab() }
         cmd("agent", L("cmd.agent"), "sparkles", nil, L("cmd.agent_sub"), ["agent", "claude", "codex", "ai"]) { [weak self] in self?.newAgent() }
+        cmd("annotate", L("cmd.annotate"), "pencil.tip.crop.circle", nil, L("cmd.annotate_sub"), ["annotate", "fix", "contrast", "highlight", "feedback"]) { [weak self] in self?.toggleAnnotate() }
         cmd("close", L("cmd.close"), "xmark", "⌘W") { [weak self] in self?.closeTab() }
         cmd("pin", cur?.pinned == true ? L("cmd.unpin") : L("cmd.pin"), "pin", "⌘D", nil, ["pin", "unpin"]) { [weak self] in self?.togglePin() }
         cmd("engine", L("cmd.engine", ["mode": L(bunMode ? "eng.parallel" : "eng.webkit")]), "bolt", "⌘E", L("cmd.engine_sub"), ["engine", "bun", "webkit", "reader"]) { [weak self] in self?.toggleEngine() }
@@ -724,6 +725,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tlm, L("menu.files"), #selector(revealFiles), "f", [.command, .shift])
         item(tlm, L("menu.terminal"), #selector(toggleTerminal), "j")
         item(tlm, L("menu.chat"), #selector(toggleChat), ";")
+        item(tlm, L("menu.annotate"), #selector(toggleAnnotate), "")
         item(tlm, L("menu.agent_settings"), #selector(showAgentSettings), "")
         item(tlm, L("menu.device"), #selector(toggleDevice), "m", [.command, .option])
         item(tlm, L("menu.rotate"), #selector(rotateDevice), "r", [.command, .option])

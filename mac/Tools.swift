@@ -43,6 +43,7 @@ final class ToolsPopover: NSPopover {
         let a = app
         row("globe", L("tools.browser"), L("tools.browser_sub"), "\u{21E7}\u{2318}B") { a.focusBrowser() }
         row("folder", L("tools.files"), L("tools.files_sub"), "\u{21E7}\u{2318}F") { a.revealFiles() }
+        row("pencil.tip.crop.circle", L("tools.annotate"), L("tools.annotate_sub"), "") { a.toggleAnnotate() }
         row("terminal", L("tools.terminal"), a.visibleTerminal ? L("tools.shown") : L("tools.hidden"), "\u{2318}J") { a.toggleTerminal() }
         row("bubble.left.and.magnifyingglass", L("tools.chat"), a.visibleChat ? L("tools.shown") : L("tools.hidden"), "\u{2318};") { a.toggleChat() }
         row("square.stack.3d.up", L("tools.tasks"), L("tools.tasks_sub"), "\u{2318}Y") { a.showStats() }

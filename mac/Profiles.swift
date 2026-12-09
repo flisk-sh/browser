@@ -159,6 +159,7 @@ extension App {
         passkeys.install(in: c.userContentController, app: self, profile: p, privateMode: isPrivate)
         Autofill.install(in: c.userContentController)
         installExtensions(in: c)
+        installAnnotate(in: c)
         if !isPrivate && AgentControl.shared.isOn { AgentControl.install(in: c.userContentController) }   // never in a private window
         return c
     }
