@@ -4,6 +4,7 @@
 import { MAX_BODY, readPage, readRendered, renderReachable, RenderUnavailable, toMarkdown, type Read } from "./reader"
 import { guardUrl } from "./netguard"
 import { controlTools, isControlTool, callControl } from "./control"
+import { version } from "../package.json"
 import { homedir } from "os"
 import { readFileSync } from "fs"
 
@@ -84,7 +85,7 @@ async function handle(m: any) {
   const { id, method, params } = m
   if (id === undefined) return // notification
   try {
-    if (method === "initialize") return send({ jsonrpc: "2.0", id, result: { protocolVersion: params?.protocolVersion ?? "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "browser", version: "0.1.0" } } })
+    if (method === "initialize") return send({ jsonrpc: "2.0", id, result: { protocolVersion: params?.protocolVersion ?? "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "browser", version } } })
     if (method === "ping") return send({ jsonrpc: "2.0", id, result: {} })
     if (method === "tools/list") return send({ jsonrpc: "2.0", id, result: { tools } })
     if (method === "tools/call") {
