@@ -28,3 +28,19 @@ test("docs state no hard-coded test, tool or catalog counts", () => {
   }
   expect([...new Set(hits)]).toEqual([])
 })
+
+test("README tool reference matches MCP tools/list", async () => {
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, "mcp.ts")], {
+    stdin: new Blob([JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) + "\n"]),
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  const [code, stdout, stderr] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()])
+  expect(code).toBe(0)
+  expect(stderr).toBe("")
+  const reply: { result: { tools: { name: string }[] } } = JSON.parse(stdout)
+  const readme = readFileSync(join(root, "README.md"), "utf8")
+  const reference = readme.split("#### MCP tool reference")[1]?.split("</details>")[0] ?? ""
+  const documented = Array.from(reference.matchAll(/^\| `([a-z_]+)` \|/gm), match => match[1])
+  expect(documented.sort()).toEqual(reply.result.tools.map(tool => tool.name).sort())
+})

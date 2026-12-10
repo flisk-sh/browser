@@ -166,6 +166,41 @@ The app finds `engine/` relative to its own executable path, so keep the build i
 - Act and check: `click`, `click_pin {index, shift?, cmd?, key?}` (a real mouse click on pinned tile `index`, 0-based, with shift or cmd held, or Delete; a plain click opens the tab), `fill_form`, `key`, `wait_for`, `assert_text_or_state`, and `run_steps {tab, steps:[{do:'click'|'fill'|'wait'|'assert'|'key'|'text'|'eval', ...}]}` which runs them in one round trip, stops at the first failure and returns a compact trace.
 - The app itself: `app_state` (tabs, spaces, layout, popovers and sheets open), `list_controls`, `select_pins {from,to,delete}` (pinned grid shift-select), `press_control {label}` (accessibility label, returns what visibly changed), `menu {path}` (e.g. `Tools>Layout`; Quit is refused).
 
+#### MCP tool reference
+
+| Tool | Purpose |
+| --- | --- |
+| `fetch_page` | Read a web page as Markdown. |
+| `search` | Search the web and return Markdown results. |
+| `open_in_browser` | Open a URL or a search in the Mac app. |
+| `browser_stats` | Read local page-load statistics. |
+| `enable_agent_control` | Ask the user to enable app control. |
+| `list_tabs` | List open tabs. |
+| `get_dom_outline` | Read the page's DOM outline. |
+| `query_selector` | Find page elements by selector. |
+| `click` | Click an element on the page. |
+| `fill_form` | Fill fields on the page. |
+| `wait_for` | Wait for a page condition. |
+| `get_console_and_network` | Read captured console and network events. |
+| `assert_text_or_state` | Check a text or page state expectation. |
+| `accessibility_snapshot` | Read a page's accessibility information. |
+| `open_tab` | Open a webpage or HTML in an app tab. |
+| `close_tab` | Close a tab by ID. |
+| `page_text` | Read page text. |
+| `eval` | Evaluate JavaScript in a tab. |
+| `get_storage` | Inspect storage for a page. |
+| `screenshot` | Capture the current page as a PNG. |
+| `key` | Send a key to a tab. |
+| `run_steps` | Run a series of page actions and checks. |
+| `app_state` | Read app layout and visible UI state. |
+| `list_controls` | List app controls. |
+| `press_control` | Activate an app control by label. |
+| `select_pins` | Select pinned tabs in the grid. |
+| `click_pin` | Click a tile in the pinned grid. |
+| `click_row` | Click a zero-based sidebar tab row with `index`. Set `shift: true` to select a range, or `key: "delete"` to close the marked rows. Returns the marked row indices. |
+| `context_menu` | Return menu item titles for a zero-based `index`. Set `kind` to `"pin"` (default) or `"row"`. Supply `press` with an item title to activate it. |
+| `menu` | Choose an app menu item by path. |
+
 </details>
 
 All page tools take `tab` (an id from `list_tabs` / `open_tab`); with an id they never fall back to the current tab. Requests on the socket run in parallel across tabs and in order within one tab, and replies carry the request id.
