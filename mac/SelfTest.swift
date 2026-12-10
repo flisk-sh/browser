@@ -889,5 +889,6 @@ enum SelfTest {
         seedPasskey(app)
         seedPasskeyNoKey(app)
         seedFullscreen(app)
+        seedAutocomplete(app)
     }
 }

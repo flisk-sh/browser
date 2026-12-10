@@ -96,6 +96,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     lazy var statusBar = StatusBar(model: stats)
     lazy var toolbar = PageToolbar(url: bar)
     lazy var palette = PaletteView()
+    lazy var suggestions = AddressSuggestions()
+    var barTyped = ""                              // what the person typed in the bar, without the inline completion
+    var barShown = ""                              // what the bar showed after the last edit, completion included
+    var barVisits: [Autocomplete.Visit] = []       // read from the visit log when the bar gets focus
     let counter = TrackerCounter()
     lazy var blockedCounter = BlockedCounter(file: statsURL.deletingLastPathComponent().appendingPathComponent("blocked.json"))
     lazy var plus = PlusPopover(app: self)
@@ -196,7 +200,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         refreshChips()
     }
     func prewarm(_ host: String) { DispatchQueue.global(qos: .utility).async { var r: UnsafeMutablePointer<addrinfo>?; getaddrinfo(host, "443", nil, &r); if r != nil { freeaddrinfo(r) } } }
+    func controlTextDidEndEditing(_ n: Notification) { if (n.object as? NSTextField) === bar { suggestions.hide() } }
+    func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool { c === bar ? barCommand(textView, sel) : false }
     func controlTextDidChange(_ n: Notification) {
+        if (n.object as? NSTextField) === bar { barTextChanged() }
         let u = resolve(bar.stringValue)
         if u.host != "search.flisk.si", let h = u.host { prewarm(h) }
     }
@@ -244,6 +251,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         bar.isBordered = false; bar.drawsBackground = false; bar.focusRingType = .none
         bar.textColor = Theme.text
         bar.delegate = self; bar.target = self; bar.action = #selector(go)
+        bar.onFocus = { [weak self] in self?.barFocused() }
         bar.translatesAutoresizingMaskIntoConstraints = false
 
         grid.translatesAutoresizingMaskIntoConstraints = false

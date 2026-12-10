@@ -581,6 +581,8 @@
  "upd.update": "Update",
  "upd.update_available": "Update available",
  "url.placeholder": "Search or enter URL",
+ "url.suggest_ax": "Address suggestions",
+ "url.suggest_search": "Search for “{q}”",
  "win.error": "error",
  "row.new_agent": "New Agent",
  "nav.ask": "Ask",

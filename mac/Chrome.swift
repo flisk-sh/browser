@@ -5,7 +5,8 @@ import WebKit
 
 final class URLField: NSTextField {
     var onEditing: ((Bool) -> Void)?
-    override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); if ok { onEditing?(true) }; return ok }
+    var onFocus: (() -> Void)?   // App: autocomplete state (Autocomplete.swift)
+    override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); if ok { onEditing?(true); onFocus?() }; return ok }
     override func textDidEndEditing(_ n: Notification) { super.textDidEndEditing(n); onEditing?(false) }
 }
 

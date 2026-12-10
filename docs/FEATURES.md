@@ -29,7 +29,7 @@ Repo check (grep of `mac/*.swift`, `build.sh`): no `runOpenPanel`, `WKDownload`,
 | 15 | Page zoom (per site) | buildable now | S | Use `WKWebView.pageZoom`; store per host in UserDefaults; wire Cmd+/-, Cmd+0. |
 | 16 | Browsing history | buildable now | M | Add own SQLite store, written on navigation commit, skipped in private windows. |
 | 17 | Bookmarks | buildable now | M | Own store (JSON or SQLite); add toolbar star and bookmark manager. iCloud sync needs CloudKit entitlement (see sync). |
-| 18 | Address bar suggestions | buildable now | M | Query history and bookmarks as the user types; needs items 16 and 17. |
+| 18 | Address bar suggestions | have | M | Inline completion and a dropdown from the local visit log plus a built-in site list (`mac/Autocomplete.swift`). No remote suggestions. See docs/adr/0002-address-bar-autocomplete.md. |
 | 19 | Session restore on launch | buildable now | S-M | Save open tab URLs and selected tab on quit; restore on launch. |
 | 20 | Reader mode | buildable now | M | Inject Readability.js via `WKUserScript`; render article in a separate view. |
 | 21 | Picture-in-picture (video) | buildable now | S-M | Enable `allowsPictureInPictureMediaPlayback`; test on target macOS. Reports say flaky, so verify. |
