@@ -153,6 +153,8 @@ extension App {
     func makeConfig(_ p: Profile) -> WKWebViewConfiguration {
         let c = WKWebViewConfiguration()
         c.websiteDataStore = privateStore ?? ProfileStore.shared.dataStore(p)   // one configuration per window: a private window's store is its own
+        // HTML Fullscreen API (video players such as YouTube). WKWebView keeps it off by default. See docs/adr/0001-element-fullscreen.md.
+        if #available(macOS 12.3, *) { c.preferences.isElementFullscreenEnabled = true }
         c.userContentController.add(counter, name: TrackerCounter.name)
         c.userContentController.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
         c.userContentController.addUserScript(MobileShim.script())

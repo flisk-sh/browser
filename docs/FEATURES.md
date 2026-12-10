@@ -33,7 +33,7 @@ Repo check (grep of `mac/*.swift`, `build.sh`): no `runOpenPanel`, `WKDownload`,
 | 19 | Session restore on launch | buildable now | S-M | Save open tab URLs and selected tab on quit; restore on launch. |
 | 20 | Reader mode | buildable now | M | Inject Readability.js via `WKUserScript`; render article in a separate view. |
 | 21 | Picture-in-picture (video) | buildable now | S-M | Enable `allowsPictureInPictureMediaPlayback`; test on target macOS. Reports say flaky, so verify. |
-| 22 | Element fullscreen (video) | buildable now | S-M | Set `WKPreferences.elementFullScreenEnabled` (macOS 12.3+); test Dock behavior in accessory apps. |
+| 22 | Element fullscreen (video) | have | S | `isElementFullscreenEnabled` on in tab configurations (Profiles.swift `makeConfig`, macOS 12.3+). See docs/adr/0001-element-fullscreen.md. |
 | 23 | AirPlay from web video | buildable now | S | Default on (`allowsAirPlayForMediaPlayback`); add `AVRoutePickerView` button if wanted. Confirm on device. |
 | 24 | Camera, microphone, location prompts | buildable now | M | Implement `WKUIDelegate.webView(_:requestMediaCapturePermissionFor:...)`; add `NSCameraUsageDescription`, `NSMicrophoneUsageDescription`, `NSLocationUsageDescription`. |
 | 25 | Web context menu (copy link, open in new tab, inspect) | buildable now | S-M | Customize menu in `WKWebView` subclass `willOpenMenu`; add Inspect when devtools on. |
