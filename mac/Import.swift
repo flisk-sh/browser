@@ -188,15 +188,25 @@ enum BrowserImport: String, CaseIterable {
     }
 }
 
-/// Greys out the two secret checkboxes for a browser they do not apply to.
+/// Updates the optional checkboxes and explains which imports the source supports.
 private final class SourcePicker: NSObject {
     let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
     var boxes: [NSButton] = []
     let extensions = NSButton(checkboxWithTitle: L("import.extensions"), target: nil, action: nil)   // Chromium browsers only
     var source: BrowserImport { BrowserImport.allCases[max(0, popup.indexOfSelectedItem)] }
     @objc func changed() {
-        for b in boxes { b.isEnabled = CookieImport.source(source) != nil; if !b.isEnabled { b.state = .off } }
-        extensions.isEnabled = source == .chrome || source == .dia; if !extensions.isEnabled { extensions.state = .off }
+        let canImportSignIns = CookieImport.source(source) != nil
+        for box in boxes {
+            setOption(box, enabled: canImportSignIns, reason: L("import.sign_ins_passwords_unavailable"))
+        }
+        setOption(extensions, enabled: source == .chrome || source == .dia, reason: L("import.extensions_unavailable"))
+    }
+
+    private func setOption(_ box: NSButton, enabled: Bool, reason: String) {
+        box.isEnabled = enabled
+        if !enabled { box.state = .off }
+        box.toolTip = enabled ? nil : reason
+        box.setAccessibilityHelp(enabled ? nil : reason)
     }
 }
 
@@ -211,9 +221,11 @@ extension App {
         let a = NSAlert(); a.messageText = L("import.title"); a.informativeText = L("import.info")
         let picker = SourcePicker()
         picker.popup.addItems(withTitles: BrowserImport.allCases.map { $0.name })
+        picker.popup.setAccessibilityLabel(L("import.source"))
         picker.popup.target = picker; picker.popup.action = #selector(SourcePicker.changed)
         picker.boxes = [NSButton(checkboxWithTitle: L("import.sign_ins"), target: nil, action: nil),
                         NSButton(checkboxWithTitle: L("import.passwords"), target: nil, action: nil)]
+        for box in picker.boxes + [picker.extensions] { box.setAccessibilityLabel(box.title) }
         picker.changed()
         let box = NSStackView(views: [picker.popup] + picker.boxes + [picker.extensions]); box.orientation = .vertical; box.alignment = .leading; box.spacing = 8
         box.frame = NSRect(x: 0, y: 0, width: 320, height: 110)

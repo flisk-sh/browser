@@ -8,6 +8,9 @@ const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().
 const read = (f: string) => JSON.parse(readFileSync(join(dir, f), "utf8"))
 const en = read("en.json")
 const enKeys = Object.keys(en).filter((k) => k !== "_meta")
+const dialogKeys = enKeys.filter((k) => /^(import|profile|passwords|flisk)\./.test(k)
+  || ["menu.import", "dlg.new_profile", "dlg.new_profile_info"].includes(k))
+const missingDialogKeys = new Map<string, string[]>()
 const skipped: string[] = []
 let errors = 0, n = 0, dups = 0
 const report: string[] = []
@@ -28,6 +31,12 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsW
   }
   n++
   report.push(`${m?.code}: ${have}/${enKeys.length} keys (${Math.round((100 * have) / enKeys.length)}%), tier ${m?.tier}; missing keys fall back to English`)
+  const missing = dialogKeys.filter((k) => !Object.hasOwn(d, k)).join(", ")
+  if (missing) {
+    const codes = missingDialogKeys.get(missing) ?? []
+    codes.push(m.code)
+    missingDialogKeys.set(missing, codes)
+  }
 }
 const g: any[] = []
 for (const f of readdirSync(dir).filter((f) => f.startsWith("greetings") && f.endsWith(".json")).sort()) {
@@ -43,5 +52,8 @@ for (const e of g) {
 }
 console.log(`i18n: ${enKeys.length} keys in en.json, ${n} other catalogs, ${seen.size} greetings (${dups} duplicates merged)`)
 if (skipped.length) console.warn(`i18n: ${skipped.length} draft catalogs without _meta.code are ignored: ${skipped.join(", ")}`)
+for (const [missing, codes] of missingDialogKeys) {
+  console.warn(`${codes.join(", ")}: missing import/profile strings (English fallback): ${missing}`)
+}
 report.forEach((r) => console.log("  " + r))
 process.exit(errors ? 1 : 0)

@@ -246,6 +246,7 @@ extension App {
         for c in SpaceColor.palette { col.addItem(withTitle: L("color." + c.name)); col.lastItem?.representedObject = c.name }
         func row(_ t: String, _ v: NSView) -> NSStackView {
             let l = label(t, size: 12, color: Theme.text3); l.widthAnchor.constraint(equalToConstant: 56).isActive = true
+            v.setAccessibilityLabel(t)
             let r = NSStackView(views: [l, v]); r.orientation = .horizontal; r.spacing = 8; return r }
         let st = NSStackView(views: [row(L("profile.name"), name), row(L("profile.icon"), icon), row(L("profile.colour"), col)])
         st.orientation = .vertical; st.alignment = .leading; st.spacing = 8
