@@ -348,7 +348,7 @@ extension App {
         sideView?.userInterfaceLayoutDirection = d; toolbar.userInterfaceLayoutDirection = d; statusBar.userInterfaceLayoutDirection = d
         spaceLead?.constant = 76
         toolbarTrail?.constant = -10
-        if !sideShown { toolbar.lead.constant = 84 }
+        if !sideShown { toolbar.lead.constant = Localizer.shared.isRTL ? 12 : 116 }
         bar.baseWritingDirection = .leftToRight                // URLs are always left-to-right
         bar.alignment = rtl ? .right : .left
         rootView?.needsLayout = true

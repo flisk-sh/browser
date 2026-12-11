@@ -3,7 +3,7 @@ import Cocoa
 // Sidebar building blocks: constants, spaces, folders, pin tiles, rows, space dots.
 
 enum SB {
-    static let width: CGFloat = 256
+    static let width: CGFloat = 208
     static let gutter: CGFloat = 8
     static let gridCols = 5
     static let gridGap: CGFloat = 6

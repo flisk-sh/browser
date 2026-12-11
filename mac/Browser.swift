@@ -241,7 +241,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         side.wantsLayer = true; side.layer?.masksToBounds = true
         sideView = side
 
-        spaceBtn.isBordered = false; spaceBtn.alignment = .left; spaceBtn.target = self; spaceBtn.action = #selector(renameSpace)
+        spaceBtn.isBordered = false; spaceBtn.isHidden = true; spaceBtn.alignment = .left; spaceBtn.target = self; spaceBtn.action = #selector(renameSpace)
         spaceBtn.translatesAutoresizingMaskIntoConstraints = false
         LocalizedTip.bind(spaceBtn, "ax.space_name")
 
@@ -251,6 +251,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         bar.isBordered = false; bar.drawsBackground = false; bar.focusRingType = .none
         bar.textColor = Theme.text
         bar.delegate = self; bar.target = self; bar.action = #selector(go)
+        bar.onEndEditing = { [weak self] in self?.showAddress() }
         bar.onFocus = { [weak self] in self?.barFocused() }
         bar.translatesAutoresizingMaskIntoConstraints = false
 
@@ -310,18 +311,23 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         profileBtn.isBordered = false; profileBtn.font = .systemFont(ofSize: 15); profileBtn.target = self; profileBtn.action = #selector(showProfileMenu)
         profileBtn.translatesAutoresizingMaskIntoConstraints = false; profileBtn.imagePosition = .imageOnly
         LocalizedTip.bind(profileBtn, "ax.profile"); refreshProfileButton()
-        side.addSubview(profileBtn)
+        side.addSubview(profileBtn); profileBtn.widthAnchor.constraint(equalToConstant: 28).isActive = true; profileBtn.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        side.addSubview(toolbar.sideToggle); side.addSubview(toolbar.sideDownloads)
+        toolbar.sideToggle.widthAnchor.constraint(equalToConstant: 28).isActive = true; toolbar.sideToggle.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        toolbar.sideDownloads.widthAnchor.constraint(equalToConstant: 28).isActive = true; toolbar.sideDownloads.heightAnchor.constraint(equalToConstant: 28).isActive = true
         side.addSubview(spaceBtn); side.addSubview(grid); side.addSubview(sep1)
         side.addSubview(scroll); side.addSubview(footer)
         gridH = grid.heightAnchor.constraint(equalToConstant: 0)
         scrollTop = scroll.topAnchor.constraint(equalTo: sep1.bottomAnchor, constant: 4)
         sideW = side.widthAnchor.constraint(equalToConstant: SB.width)
         spaceLead = spaceBtn.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 76)
+        let sideHeaderY = spaceBtn.centerYAnchor
         NSLayoutConstraint.activate([
             spaceLead,
-            spaceBtn.trailingAnchor.constraint(lessThanOrEqualTo: profileBtn.leadingAnchor, constant: -4),
-            profileBtn.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -12), profileBtn.centerYAnchor.constraint(equalTo: spaceBtn.centerYAnchor),
             spaceBtn.centerYAnchor.constraint(equalTo: side.topAnchor, constant: 23),
+            toolbar.sideToggle.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 106), toolbar.sideToggle.centerYAnchor.constraint(equalTo: sideHeaderY),
+            profileBtn.leadingAnchor.constraint(equalTo: toolbar.sideToggle.trailingAnchor, constant: 6), profileBtn.centerYAnchor.constraint(equalTo: sideHeaderY),
+            toolbar.sideDownloads.leadingAnchor.constraint(equalTo: profileBtn.trailingAnchor, constant: 6), toolbar.sideDownloads.centerYAnchor.constraint(equalTo: sideHeaderY),
             grid.topAnchor.constraint(equalTo: side.topAnchor, constant: 48),
             grid.leadingAnchor.constraint(equalTo: side.leadingAnchor), grid.trailingAnchor.constraint(equalTo: side.trailingAnchor), gridH,
             sep1.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 8),
@@ -344,6 +350,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
 
         // chrome: top toolbar over the page card, bottom status bar across the whole window
         toolbar.toggle.onClick = { [weak self] in self?.toggleSidebar() }
+        toolbar.sideToggle.onClick = { [weak self] in self?.toggleSidebar() }
+        toolbar.sideDownloads.onClick = { [weak self] in self?.toggleDownloads() }
         toolbar.back.onClick = { [weak self] in self?.goBack() }
         toolbar.forward.onClick = { [weak self] in self?.goForward() }
         toolbar.reload.onClick = { [weak self] in self?.reloadOrStop() }
@@ -390,6 +398,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             toolbar.topAnchor.constraint(equalTo: root.topAnchor), toolbar.heightAnchor.constraint(equalToConstant: Theme.toolbarH),
         ])   // container, terminal and chat are placed by applyLayout (Layout.swift)
         toolbar.setPrivate(isPrivate)
+        toolbar.downloads.isHidden = sideShown
         refreshChrome()
         claimFocus()
         observeLanguage()
@@ -800,7 +809,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         container.addSubview(tab.web)
         splitTab = nil
         if tab.device.on { applyDevice() } else { tab.web.customUserAgent = UAs.macSafari; arrangeSplit() }
-        bar.stringValue = tab.shown
+        bar.stringValue = AddressBarDisplay.compact(url: tab.shown, title: tab.title)
+        bar.toolTip = tab.shown
         syncSidebarSelection()
         window.title = tab.title; statusBar.setTitle(tab.title); refreshChrome()
         if let u = tab.pending {
@@ -1144,9 +1154,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var sideShown = true
     @objc func toggleSidebar() {
         sideShown.toggle()
+        toolbar.toggle.isHidden = sideShown
+        toolbar.downloads.isHidden = sideShown
         NSAnimationContext.runAnimationGroup { $0.duration = reduceMotion ? 0 : 0.2
             self.sideW.animator().constant = self.sideShown ? SB.width : 0
-            self.toolbar.lead.animator().constant = self.sideShown ? 12 : (Localizer.shared.isRTL ? 12 : 84) }
+            self.toolbar.lead.animator().constant = self.sideShown ? 12 : (Localizer.shared.isRTL ? 12 : 116) }
     }
 
     // MARK: favicons (cached in memory and ~/Library/Application Support/browser/favicons/<host>.png)
@@ -1191,7 +1203,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: navigation
-    @objc func focusBar() { window.makeFirstResponder(bar) }
+    @objc func focusBar() { bar.stringValue = tab.shown; bar.toolTip = tab.shown; window.makeFirstResponder(bar) }
+    func showAddress() { guard bar.currentEditor() == nil else { return }; bar.stringValue = AddressBarDisplay.compact(url: tab.shown, title: tab.title); bar.toolTip = tab.shown }
     @objc func goBack() { tab.web.goBack() }
     @objc func goForward() { tab.web.goForward() }
     @objc func reloadPage() {
@@ -1354,7 +1367,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         var u = w.url?.absoluteString ?? ""
         if let c = URLComponents(string: u), c.host == "127.0.0.1", let r = c.queryItems?.first(where: { $0.name == "url" })?.value { u = r }
         t.shown = u
-        if t === tab { bar.stringValue = u; stats.resetBlocked(); refreshChrome() }
+        if t === tab {
+            if bar.currentEditor() == nil { bar.stringValue = AddressBarDisplay.compact(url: u, title: t.title); bar.toolTip = u }
+            stats.resetBlocked(); refreshChrome()
+        }
     }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         guard let t = owner(w) else { return }
@@ -1364,7 +1380,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if benchActive { benchDone(t, ms: ms, err: nil); return }
         t.title = (w.title?.isEmpty == false ? w.title! : t.shown)
         reloadSidebar(); save(); fetchFavicon(t)
-        if t === tab { statusBar.setTitle(t.title); window.title = t.title }
+        if t === tab { statusBar.setTitle(t.title); window.title = t.title; if bar.currentEditor() == nil { bar.stringValue = AddressBarDisplay.compact(url: t.shown, title: t.title); bar.toolTip = t.shown } }
         if !t.shown.isEmpty && t.shown != "about:blank" {
             record(t, ms: ms, error: nil)
             if !tipScheduled, let root = window.contentView {

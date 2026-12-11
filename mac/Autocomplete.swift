@@ -175,6 +175,7 @@ final class AddressSuggestions: Surface, NSTableViewDataSource, NSTableViewDeleg
 extension App {
     /// The bar got focus: remember its text as typed and reload the visit log off the main thread.
     func barFocused() {
+        bar.stringValue = tab.shown; bar.toolTip = tab.shown
         barTyped = bar.stringValue; barShown = bar.stringValue
         if let v = Autocomplete.testVisits { barVisits = v; return }
         let url = statsURL

@@ -6,12 +6,15 @@ import WebKit
 final class URLField: NSTextField {
     var onEditing: ((Bool) -> Void)?
     var onFocus: (() -> Void)?   // App: autocomplete state (Autocomplete.swift)
+    var onEndEditing: (() -> Void)?
     override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); if ok { onEditing?(true); onFocus?() }; return ok }
-    override func textDidEndEditing(_ n: Notification) { super.textDidEndEditing(n); onEditing?(false) }
+    override func textDidEndEditing(_ n: Notification) { super.textDidEndEditing(n); onEditing?(false); onEndEditing?() }
 }
 
 final class PageToolbar: NSView {
     let toggle = HoverButton(symbol: "sidebar.leading", key: "tip.sidebar", size: 15)
+    let sideToggle = HoverButton(symbol: "sidebar.leading", key: "tip.sidebar", size: 15)
+    let sideDownloads = HoverButton(symbol: "arrow.down.circle", key: "tip.downloads", size: 14)
     let back = HoverButton(symbol: "chevron.backward", key: "tip.back", weight: .semibold)
     let forward = HoverButton(symbol: "chevron.forward", key: "tip.forward", weight: .semibold)
     let reload = HoverButton(symbol: "arrow.clockwise", key: "tip.reload")
@@ -41,6 +44,9 @@ final class PageToolbar: NSView {
         }
         box.addSubview(url)
 
+        LocalizedTip.bind(sideToggle, "tip.sidebar")
+        LocalizedTip.bind(sideDownloads, "tip.downloads")
+
         LocalizedTip.bind(chat, "tip.chat")
         chat.restFill = Theme.hover; chat.hoverFill = Theme.hoverStrong
         chat.layer?.cornerRadius = 8
@@ -67,14 +73,13 @@ final class PageToolbar: NSView {
                                      badgeStack.centerYAnchor.constraint(equalTo: badge.centerYAnchor)])
 
         let line = Surface(); line.fill = Theme.hairline; line.passthrough = true
-        for v in [toggle, back, forward, reload, box, device, downloads, tools, badge, chat, line] as [NSView] { addSubview(v) }
-        lead = toggle.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
+        for v in [back, forward, reload, box, device, downloads, tools, badge, chat, line] as [NSView] { addSubview(v) }
+        lead = back.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
         chatAfterTools = chat.leadingAnchor.constraint(equalTo: tools.trailingAnchor, constant: 8)
         badgeAfterTools = badge.leadingAnchor.constraint(equalTo: tools.trailingAnchor, constant: 8)
         badgeBeforeChat = chat.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 8)
         NSLayoutConstraint.activate([
-            lead, toggle.centerYAnchor.constraint(equalTo: centerYAnchor),
-            back.leadingAnchor.constraint(equalTo: toggle.trailingAnchor, constant: 4), back.centerYAnchor.constraint(equalTo: centerYAnchor),
+            lead, back.centerYAnchor.constraint(equalTo: centerYAnchor),
             forward.leadingAnchor.constraint(equalTo: back.trailingAnchor, constant: 2), forward.centerYAnchor.constraint(equalTo: centerYAnchor),
             reload.leadingAnchor.constraint(equalTo: forward.trailingAnchor, constant: 2), reload.centerYAnchor.constraint(equalTo: centerYAnchor),
             box.leadingAnchor.constraint(equalTo: reload.trailingAnchor, constant: 10), box.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -314,5 +319,22 @@ final class TrackerCounter: NSObject, WKScriptMessageHandler {
         guard let n = m.body as? Int, let a = app, a.blocking, a.tabs.indices.contains(a.cur), m.webView === a.tab.web else { return }
         a.stats.bumpBlocked(n)
         if !a.isPrivate { a.blockedCounter.bump(by: n) }   // the per-day blocked count is a file: not written from a private window
+    }
+}
+
+// MARK: address bar display
+enum AddressBarDisplay {
+    /// Compact form shown when the address bar is not being edited: host + page title, never the full URL.
+    static func compact(url raw: String, title: String) -> String {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, let u = URL(string: t), let host = u.host, !host.isEmpty else {
+            return title.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var h = host
+        if h.lowercased().hasPrefix("www.") { h = String(h.dropFirst(4)) }
+        if let p = u.port { h += ":\(p)" }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty || name == t || name == host { return h }
+        return "\(h) / \(name)"
     }
 }

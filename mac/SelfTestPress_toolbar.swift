@@ -109,7 +109,8 @@ extension SelfTest {
     static func seedPress_toolbar(_ app: App) {
 
         register("toolbar-sidebar-toggle") { app, done in
-            guard let b = tbOnScreen(app.toolbar.toggle) else { return done(.fail("sidebar toggle not on screen")) }
+            let btn = app.sideShown ? app.toolbar.sideToggle : app.toolbar.toggle
+            guard let b = tbOnScreen(btn) else { return done(.fail("sidebar toggle not on screen")) }
             let before = app.sideShown
             tbPress(b)
             expect(within: 2, { app.sideShown != before },
@@ -214,7 +215,8 @@ extension SelfTest {
         }
 
         register("toolbar-downloads") { app, done in
-            guard let b = tbOnScreen(app.toolbar.downloads) else { return done(.fail("Downloads button not on screen")) }
+            let btn = app.sideShown ? app.toolbar.sideDownloads : app.toolbar.downloads
+            guard let b = tbOnScreen(btn) else { return done(.fail("Downloads button not on screen")) }
             tbPress(b)
             expect(within: 2, { DownloadsPopover.shared.isShown }, pass: "downloads popover shown", fail: "Downloads popover did not open") { o in
                 DownloadsPopover.shared.performClose(nil)
