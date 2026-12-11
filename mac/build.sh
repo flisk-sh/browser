@@ -15,6 +15,7 @@ cp i18n/*.json build/browser.app/Contents/Resources/i18n/
 cat > build/browser.app/Contents/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
 <key>CFBundleDevelopmentRegion</key><string>en</string><key>CFBundleAllowMixedLocalizations</key><true/>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleName</key><string>browser</string><key>CFBundleExecutable</key><string>browser</string>
 <key>CFBundleShortVersionString</key><string>$VER</string><key>CFBundleVersion</key><string>$SHA</string>
 <key>CFBundleIdentifier</key><string>si.flisk.browser</string><key>CFBundlePackageType</key><string>APPL</string>
