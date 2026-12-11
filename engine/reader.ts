@@ -57,8 +57,10 @@ export class TooManyRedirects extends Error {
   constructor() { super("too many redirects (max " + MAX_REDIRECTS + ")"); this.name = "TooManyRedirects" }
 }
 
-export async function readPage(base: URL, opts: { rewriteLinks: boolean; guard?: boolean; resolve?: Resolver }): Promise<Read> {
-  const init = { headers: { "user-agent": "browser-bun-engine/0.1", accept: "text/html" }, signal: AbortSignal.timeout(15000) }
+export async function readPage(base: URL, opts: { rewriteLinks: boolean; guard?: boolean; resolve?: Resolver; signal?: AbortSignal }): Promise<Read> {
+  const timeout = AbortSignal.timeout(15000)
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
+  const init = { headers: { "user-agent": "browser-bun-engine/0.1", accept: "text/html" }, signal }
   // Redirects are followed by hand (never fetch's own "follow", which has no cap of its own), one hop at a time.
   // Guarded (MCP) path: check the host before each request and connect to the checked address. Engine path: no host check, as before.
   let up: Response

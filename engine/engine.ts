@@ -28,14 +28,15 @@ Bun.serve({
     if (!/^https?:$/.test(base.protocol)) return page(`The reader only opens http:// and https:// addresses, not ${base.protocol.replace(/:$/, "")}://. Use a web address instead.`, 400)
     const fail = (msg: string, status: number) => page(msg, status, base.href)
     try {
-      const r = await readPage(base, { rewriteLinks: true })
+      const r = await readPage(base, { rewriteLinks: true, signal: req.signal })
       if (r.truncated) return fail(`The page is larger than ${MAX_BODY / 1048576} MB, so it was not read. Open it in the browser instead.`, 413)
       const headers: Record<string, string> = { "content-type": "text/html; charset=utf-8", "x-engine-ms": (performance.now() - t0).toFixed(0), "x-text-len": String(r.textLen), "x-scripts": String(r.scripts) }
       if (r.textLen < 800) headers["x-engine-fallback"] = "js-needed"
       return R(r.html, { headers })
     } catch (e) {
       if (e instanceof TooManyRedirects) return fail("This page redirected too many times, so it was not read. Open it in the browser instead.", 508)
-      console.error("read failed:", base.href, String(e)); return fail(String(e).replace(/^.*?: /, ""), 502)
+      if (!req.signal.aborted) console.error("read failed:", base.href, String(e))
+      return fail(String(e).replace(/^.*?: /, ""), 502)
     }
   },
 })

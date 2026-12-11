@@ -103,3 +103,48 @@ test("a chain of 3 redirects still reads the final page", async () => {
     expect(await r.text()).toContain("word word");
   } finally { p.kill(); origin.stop(true); }
 });
+
+test("cancelling a reader request stops receiving the upstream HTML", async () => {
+  const p = await up();
+  const { promise: started, resolve: start } = Promise.withResolvers<void>();
+  const { promise: cancelled, resolve: cancel } = Promise.withResolvers<void>();
+  let finish: ReturnType<typeof setTimeout> | undefined;
+  const origin = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response(new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder();
+        controller.enqueue(encoder.encode("<p>Local fixture"));
+        finish = setTimeout(() => {
+          controller.enqueue(encoder.encode("</p>"));
+          controller.close();
+        }, 2000);
+        start();
+      },
+      cancel() { clearTimeout(finish); cancel(); },
+    }), { headers: { "content-type": "text/html" } }),
+  });
+  const client = new AbortController();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const url = new URL(`http://127.0.0.1:${port}/`);
+    url.searchParams.set("url", origin.url.href);
+    const response = fetch(url, { signal: client.signal });
+    await Promise.race([started, response]);
+    client.abort();
+    await expect(response).rejects.toMatchObject({ name: "AbortError" });
+    await Promise.race([
+      cancelled,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("upstream HTML was still open after 1 s")), 1000);
+      }),
+    ]);
+  } finally {
+    client.abort();
+    clearTimeout(timeout);
+    clearTimeout(finish);
+    p.kill();
+    origin.stop(true);
+  }
+});
