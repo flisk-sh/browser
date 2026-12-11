@@ -117,6 +117,7 @@ final class HoverButton: NSButton {
     override init(frame: NSRect) {
         super.init(frame: frame)
         isBordered = false; bezelStyle = .regularSquare; wantsLayer = true
+        title = ""                                  // NSButton(frame:) starts with the title "Button", which showed through the icon-only buttons and the device pill
         translatesAutoresizingMaskIntoConstraints = false
         target = self; action = #selector(fire)
         layer?.cornerRadius = 7

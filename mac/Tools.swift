@@ -47,7 +47,7 @@ final class ToolsPopover: NSPopover {
         row("terminal", L("tools.terminal"), a.visibleTerminal ? L("tools.shown") : L("tools.hidden"), "\u{2318}J") { a.toggleTerminal() }
         row("bubble.left.and.magnifyingglass", L("tools.chat"), a.visibleChat ? L("tools.shown") : L("tools.hidden"), "\u{2318};") { a.toggleChat() }
         row("square.stack.3d.up", L("tools.tasks"), L("tools.tasks_sub"), "\u{2318}Y") { a.showStats() }
-        row("iphone.and.ipad", L("tools.device"), a.tab.device.on ? L("tools.device_on", ["name": a.tab.device.preset?.display ?? ""]) : L("tools.device_off"), "\u{2325}\u{2318}M") { a.toggleDevice() }
+        row("ipad.and.iphone", L("tools.device"), a.tab.device.on ? L("tools.device_on", ["name": a.tab.device.preset?.display ?? ""]) : L("tools.device_off"), "\u{2325}\u{2318}M") { a.toggleDevice() }
         let simOK = Simulator.webURL(for: a.tabURL(a.tab)) != nil
         row("iphone.gen3", L("tools.sim"), simOK ? L("tools.sim_ok") : L("tools.sim_no"), "\u{21E7}\u{2318}I", enabled: simOK) { a.openInSimulator() }
         let line = Surface(); line.fill = Theme.hairline

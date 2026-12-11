@@ -16,7 +16,7 @@ final class PageToolbar: NSView {
     let forward = HoverButton(symbol: "chevron.forward", key: "tip.forward", weight: .semibold)
     let reload = HoverButton(symbol: "arrow.clockwise", key: "tip.reload")
     let chat = HoverButton(frame: .zero)
-    let device = HoverButton(symbol: "iphone.and.ipad", key: "tip.device", args: ["keys": "\u{2325}\u{2318}M"], size: 14)
+    let device = HoverButton(symbol: "ipad.and.iphone", key: "tip.device", args: ["keys": "\u{2325}\u{2318}M"], size: 14)
     let downloads = HoverButton(symbol: "arrow.down.circle", key: "tip.downloads", size: 14)
     let tools = HoverButton(symbol: "square.grid.2x2", key: "tip.tools", size: 14)
     // "Private": a label, not a button. A private window has no action to offer, so it does not look like one.

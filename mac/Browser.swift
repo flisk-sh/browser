@@ -665,7 +665,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         cmd("terminal", L("cmd.terminal"), "terminal", "⌘J", L("cmd.terminal_sub"), ["terminal", "shell", "console", "zsh"]) { [weak self] in self?.toggleTerminal() }
         cmd("chat", L("cmd.chat"), "bubble.left.and.magnifyingglass", "⌘;", L("cmd.chat_sub"), ["chat", "ask", "assistant"]) { [weak self] in self?.toggleChat() }
         let dOn = cur?.device.on == true
-        cmd("device", dOn ? L("cmd.device_exit") : L("cmd.device"), "iphone.and.ipad", "\u{2325}\u{2318}M", L("cmd.device_sub"), ["device", "responsive", "mobile", "iphone", "ipad", "android", "viewport", "resize"]) { [weak self] in self?.toggleDevice() }
+        cmd("device", dOn ? L("cmd.device_exit") : L("cmd.device"), "ipad.and.iphone", "\u{2325}\u{2318}M", L("cmd.device_sub"), ["device", "responsive", "mobile", "iphone", "ipad", "android", "viewport", "resize"]) { [weak self] in self?.toggleDevice() }
         if dOn { cmd("rotate", L("cmd.rotate"), "rotate.right", "\u{2325}\u{2318}R", nil, ["rotate", "landscape", "portrait"]) { [weak self] in self?.rotateDevice() } }
         if dOn || !q.isEmpty { for p in DeviceCatalog.all where p.id != "responsive" { cmd("device." + p.id, L("cmd.preview_as", ["name": p.display]), p.symbol, nil, "\(Int(p.w)) x \(Int(p.h))", [p.group.lowercased(), "ua", "device", "preview"]) { [weak self] in self?.setDevice(p.id) } } }
         if dOn { for (n, v) in UAs.options { cmd("ua." + n, L("cmd.ua", ["name": uaName(n)]), "person.crop.rectangle", nil, nil, ["ua", "user agent"]) { [weak self] in self?.setUserAgent(v) } } }
