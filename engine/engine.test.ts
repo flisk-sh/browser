@@ -103,3 +103,19 @@ test("a chain of 3 redirects still reads the final page", async () => {
     expect(await r.text()).toContain("word word");
   } finally { p.kill(); origin.stop(true); }
 });
+test("a hung upstream still gets a 502 page instead of an empty reply", async () => {
+  // Origin accepts the connection but never sends headers: the reader's 15 s
+  // upstream budget must outlive Bun.serve's idle timeout, or the client gets
+  // an empty reply and the "Cannot open page" page goes to a dead socket.
+  const origin = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Promise(() => {}) });
+  const p = await up();
+  try {
+    const t0 = performance.now();
+    const r = await fetch(`http://127.0.0.1:${port}/?url=${encodeURIComponent(`http://127.0.0.1:${origin.port}/`)}`);
+    const t = await r.text();
+    expect(r.status).toBe(502);
+    expect(r.headers.get("x-engine-fallback")).toBe("error");
+    expect(t).toContain("Cannot open page");
+    expect(performance.now() - t0).toBeLessThan(16000);
+  } finally { p.kill(); origin.stop(true); }
+}, 20000);

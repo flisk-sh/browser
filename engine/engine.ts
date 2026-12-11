@@ -16,6 +16,10 @@ if (process.env.EXIT_WITH_PARENT === "1") { const p0 = process.ppid; setInterval
 Bun.serve({
   port,
   hostname: "127.0.0.1",
+  // The reader's upstream budget is 15 s (reader.ts AbortSignal.timeout). Bun's
+  // 10 s default idle timeout would close a slow-request client before the 502
+  // page built at 15 s can be delivered, so keep the connection a bit longer.
+  idleTimeout: 20,
   async fetch(req) {
     if (foreign(req)) return R("Refused: this reader only answers the browser app on this computer. Requests from another site or host are not served.", { status: 403 })
     const t0 = performance.now()
