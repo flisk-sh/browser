@@ -134,7 +134,17 @@ export async function readRendered(base: URL, opts: { rewriteLinks?: boolean; ti
 
 // Crude HTML -> markdown for agents. Good enough for articles and result lists.
 export function toMarkdown(html: string): string {
-  let s = html.replace(/<head[\s\S]*?<\/head>/gi, "")
+  let s = html.replace(/<head[\s\S]*?<\/head>/gi, "").replace(/<!--[\s\S]*?-->/g, "")
+  if (/<table[\s>]/i.test(s)) {
+    // Let the HTML tokenizer handle omitted cell and row end tags.
+    const tables: number[] = []
+    s = new HTMLRewriter()
+      .on("table", { element(e) { tables.push(0); e.onEndTag(() => { tables.pop() }) } })
+      .on("tr", { element() { if (tables.length) tables[tables.length - 1] = 0 } })
+      .on("td,th", { element(e) { if (tables.length && tables[tables.length - 1]++ > 0) e.prepend(" | ") } })
+      .transform(s)
+      .replace(/(<\/t[dh]>)\s+(?=<t[dh]\b[^>]*> \| )/gi, "$1")
+  }
   s = s.replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, t) => "\n\n" + "#".repeat(+n) + " " + t.replace(/<[^>]+>/g, "").trim() + "\n\n")
   s = s.replace(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, h, t) => { const x = t.replace(/<[^>]+>/g, "").trim(); return x ? `[${x}](${h})` : "" })
   s = s.replace(/<li[^>]*>/gi, "\n- ").replace(/<(p|div|section|article|tr|br|ul|ol|table|blockquote|pre)[^>]*>/gi, "\n").replace(/<\/(p|div|section|article|tr|ul|ol|table|blockquote|pre)>/gi, "\n")
