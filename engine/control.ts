@@ -156,7 +156,10 @@ const handlers: Record<string, (a: any) => Promise<any>> = {
     if (await ready()) return "enabled"
     if (!noOpen()) { await launchApp(); await Bun.spawn(["open", "flisk-browser://agent-control?enable=1"]).exited }
     const deadline = Date.now() + (Number(process.env.BROWSER_CONTROL_POLL_MS) || 60000)
-    while (Date.now() < deadline) { await new Promise(r => setTimeout(r, 400)); if (await ready()) return "enabled" }
+    for (let remaining = deadline - Date.now(); remaining > 0; remaining = deadline - Date.now()) {
+      await Bun.sleep(Math.min(400, remaining))
+      if (await ready()) return "enabled"
+    }
     return "waiting for the user to click Allow in the browser app"
   },
   async list_tabs() {

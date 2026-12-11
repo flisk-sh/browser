@@ -5,7 +5,7 @@ import { tmpdir } from "os"
 const dir = mkdtempSync(tmpdir() + "/ctl-")
 const sock = dir + "/control.sock"
 process.env.BROWSER_CONTROL_SOCK = sock
-process.env.BROWSER_CONTROL_POLL_MS = "900"
+process.env.BROWSER_CONTROL_POLL_MS = "50"
 const { controlTools, callControl, diffLines, OFF } = await import("./control")
 
 const seen: any[] = []

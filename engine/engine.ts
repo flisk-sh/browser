@@ -11,7 +11,11 @@ const R = (body: string, init: ResponseInit = {}) => new Response(body, { ...ini
 const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
 const foreign = (req: Request) => !LOOPBACK_HOST.test(req.headers.get("host") ?? "") || req.headers.has("origin") || /^(cross-site|same-site)$/.test(req.headers.get("sec-fetch-site") ?? "")
 // Started by the app with EXIT_WITH_PARENT=1: quit when the app dies (even by SIGKILL) instead of lingering on the port.
-if (process.env.EXIT_WITH_PARENT === "1") { const p0 = process.ppid; setInterval(() => { if (process.ppid !== p0) process.exit(0) }, 2000) }
+if (process.env.EXIT_WITH_PARENT === "1") {
+  const p0 = process.ppid
+  const pollMs = Number(process.env.BROWSER_PARENT_POLL_MS)
+  setInterval(() => { if (process.ppid !== p0) process.exit(0) }, pollMs > 0 && Number.isFinite(pollMs) ? pollMs : 2000)
+}
 
 Bun.serve({
   port,

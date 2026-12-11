@@ -1,11 +1,40 @@
 import { test, expect } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 // The engine fetches any URL it is given, so only the app may talk to it: no foreign Host (DNS rebinding),
 // no Origin / cross-site fetch (a web page aiming at 127.0.0.1), and it must quit when its parent dies.
 const port = 17000 + Math.floor(Math.random() * 2000);
+const engine = join(import.meta.dir, "engine.ts");
+async function waitFor(check: () => boolean | Promise<boolean>, failure: string) {
+  const deadline = performance.now() + 4000;
+  do {
+    if (await check()) return;
+    await Bun.sleep(20);
+  } while (performance.now() < deadline);
+  throw new Error(failure);
+}
+async function listening(port: number) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(200) });
+    await response.text();
+    return response.status === 400;
+  } catch {
+    return false;
+  }
+}
 async function up(env: Record<string, string> = {}) {
-  const p = Bun.spawn([process.execPath, import.meta.dir + "/engine.ts"], { stdout: "ignore", stderr: "ignore", env: { ...process.env, PORT: String(port), ...env } });
-  for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${port}/`); return p; } catch { await new Promise((r) => setTimeout(r, 100)); } }
-  throw new Error("engine did not start");
+  const p = Bun.spawn([process.execPath, engine], { stdout: "ignore", stderr: "ignore", env: { ...process.env, PORT: String(port), ...env } });
+  try {
+    await waitFor(() => {
+      if (p.exitCode !== null) throw new Error(`engine exited before listening (code ${p.exitCode})`);
+      return listening(port);
+    }, "engine did not start");
+    return p;
+  } catch (error) {
+    p.kill();
+    throw error;
+  }
 }
 test("engine refuses foreign Host, Origin and cross-site requests but serves the app", async () => {
   const p = await up();
@@ -37,16 +66,36 @@ test("a bad or non-http address gets a readable page that says what to type", as
   p.kill();
 });
 test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
-  const f = `${require("os").tmpdir()}/engine-test-${process.pid}.pid`;
-  const sh = Bun.spawn(["sh", "-c", `EXIT_WITH_PARENT=1 PORT=${port + 1} ${process.execPath} ${import.meta.dir}/engine.ts >/dev/null & echo $! > ${f}; wait`], { stdout: "ignore", stderr: "ignore" });
-  await new Promise((r) => setTimeout(r, 1000));
-  const pid = Number((await Bun.file(f).text()).trim());
-  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  expect(alive()).toBe(true);
-  sh.kill("SIGKILL");
-  for (let i = 0; i < 40 && alive(); i++) await new Promise((r) => setTimeout(r, 200));
-  const still = alive(); if (still) process.kill(pid, "SIGKILL");
-  expect(still).toBe(false);
+  const dir = mkdtempSync(join(tmpdir(), "browser-engine-"));
+  const pidFile = Bun.file(join(dir, "child.pid"));
+  const childPort = port + 1;
+  let sh: ReturnType<typeof Bun.spawn> | undefined;
+  const childPid = async () => await pidFile.exists() ? Number((await pidFile.text()).trim()) : 0;
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  try {
+    sh = Bun.spawn(["sh", "-c", '"$1" "$2" & echo $! > "$3"; wait', "browser-engine-test", process.execPath, engine, pidFile.name!], {
+      stdout: "ignore", stderr: "ignore",
+      env: { ...process.env, EXIT_WITH_PARENT: "1", BROWSER_PARENT_POLL_MS: "20", PORT: String(childPort) },
+    });
+    const parent = sh;
+    await waitFor(async () => {
+      if (parent.exitCode !== null) throw new Error("engine parent exited before startup");
+      return (await childPid()) > 0 && await listening(childPort);
+    }, "child engine did not start");
+    const pid = await childPid();
+    expect(alive(pid)).toBe(true);
+    sh.kill("SIGKILL");
+    await waitFor(() => !alive(pid), "child engine stayed alive after its parent exited");
+    expect(alive(pid)).toBe(false);
+  } finally {
+    sh?.kill("SIGKILL");
+    await sh?.exited;
+    const pid = await childPid();
+    if (pid > 0 && alive(pid)) {
+      try { process.kill(pid, "SIGKILL"); } catch {}
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 test("error page escapes quotes in the URL and every response carries CSP and nosniff", async () => {
   const p = await up();
