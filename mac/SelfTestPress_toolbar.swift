@@ -150,6 +150,22 @@ extension SelfTest {
             }
         }
 
+        register("toolbar-keeps-idle-reload-image-across-tabs") { _, done in
+            let toolbar = PageToolbar(url: URLField(frame: .zero))
+            let first = WKWebView(frame: .zero)
+            let second = WKWebView(frame: .zero)
+            guard let image = toolbar.reload.image else { return done(.fail("Initial reload image is missing")) }
+            toolbar.bind(to: first)
+            toolbar.bind(to: second)
+            toolbar.bind(to: second)
+            guard toolbar.reload.image === image,
+                  toolbar.reload.toolTip == L("tip.reload"),
+                  toolbar.reload.accessibilityLabel() == L("tip.reload") else {
+                return done(.fail("Binding an idle tab changed the reload image or label"))
+            }
+            done(.pass("Idle tab switches reused the reload image"))
+        }
+
         register("toolbar-reload-stop") { app, done in
             guard let r = tbOnScreen(app.toolbar.reload) else { return done(.fail("Reload/Stop button not on screen")) }
             let tab = app.tab

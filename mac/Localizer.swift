@@ -220,9 +220,19 @@ private func tipObservers(_ v: AnyObject) -> TipObservers {
 /// Sets tooltip and VoiceOver label from one localized string, now and after every language switch.
 final class LocalizedTip {
     static func bind(_ v: NSView, _ key: String, args: [String: Any] = [:]) {
-        func set() { let s = L(key, args); v.toolTip = s; v.setAccessibilityLabel(s) }
-        set()
-        tipObservers(v).tokens.append(NotificationCenter.default.addObserver(forName: Localizer.didChange, object: nil, queue: .main) { [weak v] _ in if v != nil { set() } })
+        bind(v, key: { key }, args: args)
+    }
+
+    static func bind(_ v: NSView, key: @escaping () -> String, args: [String: Any] = [:]) {
+        func set(_ view: NSView) {
+            let label = L(key(), args)
+            view.toolTip = label
+            view.setAccessibilityLabel(label)
+        }
+        set(v)
+        tipObservers(v).tokens.append(NotificationCenter.default.addObserver(forName: Localizer.didChange, object: nil, queue: .main) { [weak v] _ in
+            if let v { set(v) }
+        })
     }
 }
 
