@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0b0b0d"/><rect x="10" y="14" width="44" height="36" rx="6" fill="none" stroke="#38bdf8" stroke-width="4"/><path d="M10 24h44" stroke="#38bdf8" stroke-width="4"/><circle cx="16.5" cy="19" r="1.8" fill="#fbfaf7"/><circle cx="22" cy="19" r="1.8" fill="#fbfaf7"/><path d="M19 33h26M19 40h18" stroke="#fbfaf7" stroke-width="3.5" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#07131d"/>
+  <circle cx="32" cy="32" r="24" fill="none" stroke="#22c55e" stroke-width="3.5"/>
+  <path d="M32 11.5v4M32 48.5v4M11.5 32h4M48.5 32h4" stroke="#bbf7d0" stroke-width="2" stroke-linecap="round"/>
+  <g transform="rotate(45 32 32)">
+    <path d="M32 13L38.5 32H25.5Z" fill="#4ade80"/>
+    <path d="M32 51L25.5 32H38.5Z" fill="#15803d"/>
+  </g>
+  <circle cx="32" cy="32" r="8.5" fill="#07131d"/>
+  <polygon transform="translate(32 32) scale(0.155) translate(-276 -91)" points="283,50 252,98 273,98 261,132 300,82 278,82" fill="#fff"/>
+</svg>
