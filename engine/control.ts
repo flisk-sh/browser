@@ -96,6 +96,7 @@ const selProps = {
   selector: { type: "string", description: "CSS selector" },
   role: { type: "string", description: "ARIA role (button, link, textbox, heading, ...); use with name" },
   name: { type: "string", description: "Accessible name (substring, case-insensitive); use with role" },
+  text: { type: "string", description: "Visible text (substring, case-insensitive)" },
 }
 
 export const controlTools = [

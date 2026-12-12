@@ -22,16 +22,41 @@ const tools: any[] = [
     inputSchema: { type: "object", properties: { url: { type: "string" }, query: { type: "string", description: "Search text, used if url is empty" } } } },
   { name: "browser_stats", description: "Local load-time stats per engine (webkit / bun) from the browser's stats file. Nothing is sent anywhere.",
     inputSchema: { type: "object", properties: {} } },
-]
+  ...controlTools,
+].map(tool => ({ ...tool, inputSchema: { ...tool.inputSchema, additionalProperties: false } }))
 
-tools.push(...controlTools)
+// Check supplied arguments against tools/list. The tools keep their own missing-input and execution errors.
+function invalidCall(params: { name?: unknown; arguments?: unknown } | undefined): string | undefined {
+  if (typeof params?.name !== "string") return "tools/call params.name must be a string"
+  const tool = tools.find(t => t.name === params.name)
+  if (!tool) return "unknown tool " + params.name
+  const args = params.arguments
+  if (args === undefined) return
+  if (!args || typeof args !== "object" || Array.isArray(args)) return "arguments must be an object"
+  const { properties } = tool.inputSchema
+  for (const [key, value] of Object.entries(args)) {
+    if (!Object.hasOwn(properties, key)) return "unknown argument " + key
+    const prop = properties[key]
+    const type = value === null ? "null" : Array.isArray(value) ? "array" : typeof value
+    if (prop.type) {
+      const types = Array.isArray(prop.type) ? prop.type : [prop.type]
+      if (!types.includes(type)) {
+        const article = types[0] === "object" || types[0] === "array" ? "an" : "a"
+        return `${key} must be ${article} ${types.join(" or ")}`
+      }
+    }
+    if (prop.enum && !prop.enum.includes(value)) {
+      const got = typeof value === "object" ? type : JSON.stringify(value)
+      return `${key} must be one of ${JSON.stringify(prop.enum)}, got ${got}`
+    }
+  }
+}
 
 const NO_JS = "call enable_agent_control (the user must allow Agent Control in the browser app), then retry with js:true"
 
-async function fetchMd(u: string | undefined, js: unknown = "auto") {
+async function fetchMd(u: string | undefined, mode: "auto" | boolean = "auto") {
   if (!u) throw new Error("url is missing. Pass the page address, for example {\"url\": \"https://example.com\"}")
   const read = { page: readPage, rendered: readRendered, reachable: renderReachable }
-  const mode = js === true || js === "true" ? true : js === false || js === "false" ? false : "auto"
   let url: URL
   try { url = new URL(u) } catch { throw new Error("url must start with http(s)://") }
   if (!/^https?:$/.test(url.protocol)) throw new Error("url must start with http(s)://")
@@ -58,7 +83,7 @@ async function fetchMd(u: string | undefined, js: unknown = "auto") {
 
 async function call(name: string, a: any): Promise<string | { text: string; image: { data: string; mimeType: string } }> {
   if (isControlTool(name)) return callControl(name, a)
-  if (name === "fetch_page") return fetchMd(a.url == null ? undefined : String(a.url), a.js)
+  if (name === "fetch_page") return fetchMd(a.url, a.js)
   if (name === "search") { if (!a.query) throw new Error("query is missing. Pass the words to search for, for example {\"query\": \"reader mode\"}"); return fetchMd(SEARCH + encodeURIComponent(String(a.query)), a.js) }
   if (name === "open_in_browser") {
     const u = a.url ? String(a.url) : SEARCH + encodeURIComponent(String(a.query ?? ""))
@@ -81,7 +106,9 @@ async function call(name: string, a: any): Promise<string | { text: string; imag
 }
 
 const send = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\n")
+const rpcError = (id: unknown, code: number, message: string) => send({ jsonrpc: "2.0", id, error: { code, message } })
 async function handle(m: any) {
+  if (!m || Array.isArray(m) || typeof m.method !== "string") return rpcError(null, -32600, "Invalid Request")
   const { id, method, params } = m
   if (id === undefined) return // notification
   try {
@@ -89,12 +116,23 @@ async function handle(m: any) {
     if (method === "ping") return send({ jsonrpc: "2.0", id, result: {} })
     if (method === "tools/list") return send({ jsonrpc: "2.0", id, result: { tools } })
     if (method === "tools/call") {
+      const problem = invalidCall(params)
+      if (problem) return rpcError(id, -32602, problem)
       try { const out = await call(params.name, params.arguments ?? {}); const content = typeof out === "string" ? [{ type: "text", text: out }] : [{ type: "text", text: out.text }, { type: "image", data: out.image.data, mimeType: out.image.mimeType }]; return send({ jsonrpc: "2.0", id, result: { content } }) }
       catch (e) { return send({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: String(e) }] } }) }
     }
-    send({ jsonrpc: "2.0", id, error: { code: -32601, message: "method not found: " + method } })
-  } catch (e) { send({ jsonrpc: "2.0", id, error: { code: -32603, message: String(e) } }) }
+    rpcError(id, -32601, "method not found: " + method)
+  } catch (e) { rpcError(id, -32603, String(e)) }
 }
 let buf = ""
 process.stdin.setEncoding("utf8")
-process.stdin.on("data", c => { buf += c; let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) try { handle(JSON.parse(line)) } catch {} } })
+process.stdin.on("data", c => {
+  buf += c
+  let i
+  while ((i = buf.indexOf("\n")) >= 0) {
+    const line = buf.slice(0, i).trim()
+    buf = buf.slice(i + 1)
+    if (!line) continue
+    try { handle(JSON.parse(line)) } catch { rpcError(null, -32700, "Parse error") }
+  }
+})
