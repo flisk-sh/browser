@@ -158,6 +158,8 @@ The app finds `engine/` relative to its own executable path, so keep the build i
 
 **MCP server.** `engine/mcp.ts` is a zero-dependency MCP server (stdio). Tools: `fetch_page` (`url`, optional `js`: `"auto"` default, `true`, `false`) and `search` (search.flisk.si, same `js`), `open_in_browser` (opens a tab in the Mac app via the `flisk-browser://` URL scheme), `browser_stats`, plus tools that drive the real app (WKWebView, so JS-rendered pages work, and far cheaper than screenshots). Every output is capped and says when it is truncated.
 
+Send one JSON-RPC request per line. The server returns `-32700` for malformed JSON, `-32600` for unsupported batches and `-32602` for missing `tools/call` params, unknown tools or invalid argument names, types or enum values. For `js` on `fetch_page` and `search`, use the string `"auto"` or a JSON boolean. Tool failures such as Agent Control being off still return `result.isError`.
+
 <details>
 <summary><kbd>Page and app tools</kbd></summary>
 
