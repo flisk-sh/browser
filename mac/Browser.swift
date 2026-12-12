@@ -672,7 +672,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         cmd("addr", L("cmd.addr"), "link", "⌘L") { [weak self] in self?.focusBar() }
         cmd("sidebar", L("cmd.sidebar"), "sidebar.leading", "⌘S") { [weak self] in self?.toggleSidebar() }
         cmd("terminal", L("cmd.terminal"), "terminal", "⌘J", L("cmd.terminal_sub"), ["terminal", "shell", "console", "zsh"]) { [weak self] in self?.toggleTerminal() }
-        cmd("chat", L("cmd.chat"), "bubble.left.and.magnifyingglass", "⌘;", L("cmd.chat_sub"), ["chat", "ask", "assistant"]) { [weak self] in self?.toggleChat() }
+        cmd("chat", L("cmd.chat"), "bubble.left.fill", "⌘;", L("cmd.chat_sub"), ["chat", "ask", "assistant"]) { [weak self] in self?.toggleChat() }
         let dOn = cur?.device.on == true
         cmd("device", dOn ? L("cmd.device_exit") : L("cmd.device"), "ipad.and.iphone", "\u{2325}\u{2318}M", L("cmd.device_sub"), ["device", "responsive", "mobile", "iphone", "ipad", "android", "viewport", "resize"]) { [weak self] in self?.toggleDevice() }
         if dOn { cmd("rotate", L("cmd.rotate"), "rotate.right", "\u{2325}\u{2318}R", nil, ["rotate", "landscape", "portrait"]) { [weak self] in self?.rotateDevice() } }
