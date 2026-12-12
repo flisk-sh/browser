@@ -1,5 +1,5 @@
 #!/bin/bash
-# Renders mac/icon/browser.svg (the Flisk Browser logo: a compass with the Flisk bolt)
+# Renders mac/icon/browser.svg (the Flisk Browser logo: strands spiralling into the Flisk bolt)
 # into mac/Resources/AppIcon.icns. Run from anywhere: mac/icon/make-icon.sh
 # Kept out of mac/*.swift because build.sh compiles every Swift file there into the app.
 set -euo pipefail
