@@ -1,0 +1,15 @@
+name: mac
+on:
+  pull_request:
+  push:
+    branches: [initial]
+permissions:
+  contents: read
+jobs:
+  mac:
+    # Ratchets for the Mac app: every icon name must be a real SF Symbol, and all of mac/ must compile.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh mac/check-symbols.sh
+      - run: cd mac && xcrun swiftc -typecheck *.swift
