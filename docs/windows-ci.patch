@@ -1,0 +1,21 @@
+diff --git a/.github/workflows/windows.yml b/.github/workflows/windows.yml
+new file mode 100644
+index 0000000..a10ee5b
+--- /dev/null
++++ b/.github/workflows/windows.yml
+@@ -0,0 +1,15 @@
++name: windows
++on:
++  push:
++    branches: [main]
++  pull_request:
++jobs:
++  engine:
++    runs-on: windows-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: oven-sh/setup-bun@v2
++      - name: Capability probe
++        run: bun engine/probe-windows.ts
++      - name: Engine tests
++        run: bun test
