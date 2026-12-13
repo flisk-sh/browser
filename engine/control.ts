@@ -44,10 +44,11 @@ async function rpc1(req: Record<string, unknown>, timeoutMs: number): Promise<an
       socket: {
         open(s) { s.write(JSON.stringify(req) + "\n") },
         data(s, d) {
-          chunks.push(Buffer.from(d))
-          const all = Buffer.concat(chunks), i = all.indexOf(10)
-          if (i < 0) return
-          end(() => { try { const r = JSON.parse(all.subarray(0, i).toString("utf8")); if (r.id !== rid) reject(new Error("reply for another request")); else resolve(r) } catch { reject(new Error("bad reply from Agent Control")) } })
+          // each chunk is appended once and only the new chunk is scanned for the newline (linear in the reply size)
+          const chunk = Buffer.from(d), i = chunk.indexOf(10)
+          if (i < 0) { chunks.push(chunk); return }
+          chunks.push(chunk.subarray(0, i))
+          end(() => { try { const r = JSON.parse(Buffer.concat(chunks).toString("utf8")); if (r.id !== rid) reject(new Error("reply for another request")); else resolve(r) } catch { reject(new Error("bad reply from Agent Control")) } })
           s.end()
         },
         close() { end(() => reject(new Error("Agent Control closed the connection"))) },
