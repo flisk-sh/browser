@@ -16,3 +16,11 @@ test("runs the probe and bun test", () => {
   expect(patch).toContain("bun engine/probe-windows.ts")
   expect(patch).toContain("bun test")
 })
+test("triggers on the repo's default branch and keeps read-only permissions", () => {
+  expect(patch).toContain("branches: [initial]")
+  expect(patch).not.toContain("branches: [main]")
+  expect(patch).toContain("contents: read")
+})
+test("the probe is run before the tests", () => {
+  expect(patch.indexOf("bun engine/probe-windows.ts")).toBeLessThan(patch.indexOf("run: bun test"))
+})
