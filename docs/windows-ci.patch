@@ -1,0 +1,25 @@
+diff --git a/.github/workflows/windows.yml b/.github/workflows/windows.yml
+new file mode 100644
+index 0000000..e0d575d
+--- /dev/null
++++ b/.github/workflows/windows.yml
+@@ -0,0 +1,19 @@
++name: windows
++on:
++  pull_request:
++  push:
++    branches: [initial]
++permissions:
++  contents: read
++jobs:
++  windows:
++    # The engine (reader, MCP, control client, terminal) on Windows: report capabilities first, then run every test.
++    runs-on: windows-latest
++    timeout-minutes: 20
++    steps:
++      - uses: actions/checkout@v4
++      - uses: oven-sh/setup-bun@v2
++      - name: Capability probe
++        run: bun engine/probe-windows.ts
++      - name: Engine tests
++        run: bun test
