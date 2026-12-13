@@ -24,3 +24,8 @@ test("triggers on the repo's default branch and keeps read-only permissions", ()
 test("the probe is run before the tests", () => {
   expect(patch.indexOf("bun engine/probe-windows.ts")).toBeLessThan(patch.indexOf("run: bun test"))
 })
+test("the probe reports taskkill only where it can run it", () => {
+  const out = Bun.spawnSync([process.execPath, join(import.meta.dir, "probe-windows.ts")]).stdout.toString()
+  if (process.platform === "win32") expect(out).toMatch(/^taskkill: (ok|FAIL)/m)
+  else expect(out).toContain("taskkill: n/a (Windows only)")
+})

@@ -22,7 +22,7 @@ await probe("unix-socket listen/connect", async () => {
       setTimeout(() => reject(new Error("timeout")), 5000)
       Bun.connect({ unix: sock, socket: { open(s) { s.write("ping") }, data(s, d) { resolve(Buffer.from(d).toString()) }, close() {}, error(_s, e) { reject(e) } } }).then(c => { client = c }, reject)
     })
-    await got; await reply
+    await Promise.all([got, reply]) // both observed: a lone rejection cannot interrupt the report
   } finally {
     try { client?.end() } catch {}
     try { server?.stop(true) } catch {}
@@ -44,13 +44,10 @@ await probe("process.ppid", () => {
   if (!(process.ppid > 0)) throw new Error("ppid=" + process.ppid)
 })
 
-await probe("taskkill", async () => {
-  const sleeper = process.platform === "win32"
-    ? Bun.spawn(["ping", "-n", "30", "127.0.0.1"], { stdout: "ignore" })
-    : Bun.spawn(["sleep", "30"])
-  const kill = process.platform === "win32"
-    ? Bun.spawn(["taskkill", "/PID", String(sleeper.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore" })
-    : Bun.spawn(["kill", String(sleeper.pid)])
+if (process.platform !== "win32") results.taskkill = "n/a (Windows only)"
+else await probe("taskkill", async () => {
+  const sleeper = Bun.spawn(["ping", "-n", "30", "127.0.0.1"], { stdout: "ignore" })
+  const kill = Bun.spawn(["taskkill", "/PID", String(sleeper.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore" })
   const code = await kill.exited
   await Promise.race([sleeper.exited, new Promise((_, r) => setTimeout(() => r(new Error("process survived")), 5000))])
   if (code !== 0) throw new Error("exit " + code)
