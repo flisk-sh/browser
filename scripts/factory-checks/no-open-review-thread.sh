@@ -9,6 +9,20 @@ dir="${*: -1}"
 [ -d "$dir" ] || { echo "not a directory: $dir" >&2; exit 2; }
 command -v jq >/dev/null || { echo "jq required" >&2; exit 2; }
 
+# Local signals committed in the directory itself: JSON exports of review
+# threads (*review-thread*.json) with an unresolved thread, or a line saying a
+# review thread is open / unresolved.
+self="$(basename "$0")"
+while IFS= read -r f; do
+  if jq -e '[.. | objects | select(has("isResolved") and .isResolved == false)] | length > 0' "$f" >/dev/null 2>&1; then
+    echo "FAIL: open review thread recorded in $f" >&2; exit 1
+  fi
+done < <(find "$dir" -path '*/.git' -prune -o -path '*/node_modules' -prune -o -type f -iname '*review*thread*.json' -print)
+if grep -rIiE 'review thread[^.]{0,20}(is |are )?(still )?(open|unresolved)|unresolved review thread' \
+     --exclude-dir=.git --exclude-dir=node_modules --exclude="$self" "$dir" >/dev/null 2>&1; then
+  echo "FAIL: a file says a review thread is open" >&2; exit 1
+fi
+
 if [ -n "${REVIEW_THREADS_JSON:-}" ]; then
   json=$(cat "$REVIEW_THREADS_JSON")
 else
