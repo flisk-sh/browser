@@ -63,3 +63,20 @@ export function launchAppCommand(platform: Platform): string[] {
 
 // The platform the engine runs on. BROWSER_PLATFORM stubs it (tests only) so Windows behaviour is checkable on any OS.
 export const currentPlatform = (): Platform => process.env.BROWSER_PLATFORM || process.platform
+
+/** argv that kills a process and its children on win32 (taskkill /T /F); null on POSIX, where the process group is signalled instead. */
+export function killTreeCommand(platform: Platform, pid: number): string[] | null {
+  if (platform !== "win32") return null
+  return ["taskkill", "/PID", String(Math.floor(pid)), "/T", "/F"]
+}
+
+/** Environment for the terminal child: secrets dropped, TERM set, zsh shim only where shellCommand allows it. */
+export function termEnv(platform: Platform, env: Env, home: string, zdotDir: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && !/^(TERM_TOKEN|BENCH|BROWSER_DEMO)$/.test(k)) out[k] = v
+  out.TERM = "xterm-256color"; out.COLORTERM = "truecolor"
+  if (shellCommand(platform, env).zshShim && !env.FLISK_TERM_RAW) {
+    out.FLISK_ZDOTDIR_ORIG = env.ZDOTDIR || home; out.ZDOTDIR = zdotDir
+  }
+  return out
+}

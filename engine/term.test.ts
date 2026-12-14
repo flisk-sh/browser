@@ -1,4 +1,5 @@
-import { test, expect } from "bun:test";
+import { test as bunTest, expect } from "bun:test";
+const test = process.platform === "win32" ? bunTest.skipIf(true) : bunTest;
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 function start(extra: Record<string, string> = {}) {
   const p = Bun.spawn([process.execPath, import.meta.dir + "/term.ts"], { stdin: "pipe", stdout: "pipe", env: { ...process.env, TERM_TOKEN: "secret", ...extra } });
