@@ -38,7 +38,8 @@ test("a bad or non-http address gets a readable page that says what to type", as
 });
 test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
   const f = `${require("os").tmpdir()}/engine-test-${process.pid}.pid`;
-  const sh = Bun.spawn(["sh", "-c", `EXIT_WITH_PARENT=1 PORT=${port + 1} ${process.execPath} ${import.meta.dir}/engine.ts >/dev/null & echo $! > ${f}; wait`], { stdout: "ignore", stderr: "ignore" });
+  const parentSrc = `const c = Bun.spawn([process.execPath, ${JSON.stringify(import.meta.dir + "/engine.ts")}], { env: { ...process.env, EXIT_WITH_PARENT: "1", PORT: "${port + 1}" }, stdout: "ignore", stderr: "ignore" }); require("fs").writeFileSync(${JSON.stringify(f)}, String(c.pid)); setInterval(() => {}, 1000);`;
+  const sh = Bun.spawn([process.execPath, "-e", parentSrc], { stdout: "ignore", stderr: "ignore" });
   await new Promise((r) => setTimeout(r, 1000));
   const pid = Number((await Bun.file(f).text()).trim());
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
