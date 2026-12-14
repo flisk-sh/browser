@@ -55,3 +55,11 @@ export function shellCommand(platform: Platform, env: Env, opts: { pwsh?: boolea
   const shell = env.SHELL || (platform === "darwin" ? "/bin/zsh" : "/bin/sh")
   return { cmd: [shell, "-l"], pty: true, zshShim: /zsh$/.test(shell) }
 }
+
+/** argv that starts the app when it is not running. Darwin keeps the bundle-id launch; other OSes go through the protocol handler. */
+export function launchAppCommand(platform: Platform): string[] {
+  return platform === "darwin" ? ["open", "-b", "si.flisk.browser"] : openUrlCommand(platform, "flisk-browser://")
+}
+
+// The platform the engine runs on. BROWSER_PLATFORM stubs it (tests only) so Windows behaviour is checkable on any OS.
+export const currentPlatform = (): Platform => process.env.BROWSER_PLATFORM || process.platform

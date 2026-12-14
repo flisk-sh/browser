@@ -6,10 +6,11 @@ import { guardUrl } from "./netguard"
 import { controlTools, isControlTool, callControl } from "./control"
 import { version } from "../package.json"
 import { homedir } from "os"
+import { currentPlatform, openUrlCommand, statsPath } from "./platform"
 import { readFileSync } from "fs"
 
 const SEARCH = "https://search.flisk.si/?q="
-const STATS = homedir() + "/Library/Application Support/browser/stats.jsonl"
+const STATS = () => statsPath(currentPlatform(), process.env, homedir())
 const MAX = 20000
 
 const JS_PROP = { enum: ["auto", true, false], description: "auto (default): render with JavaScript in the browser app only when the static text is short and Agent Control is on. true: always render. false: never." }
@@ -88,14 +89,14 @@ async function call(name: string, a: any): Promise<string | { text: string; imag
   if (name === "open_in_browser") {
     const u = a.url ? String(a.url) : SEARCH + encodeURIComponent(String(a.query ?? ""))
     if (!/^https?:\/\//.test(u)) throw new Error("url must start with http(s)://")
-    const p = Bun.spawn(["open", "flisk-browser://open?url=" + encodeURIComponent(u)])
+    const p = Bun.spawn(openUrlCommand(currentPlatform(), "flisk-browser://open?url=" + encodeURIComponent(u)))
     const code = await p.exited
     if (code !== 0) throw new Error("`open` failed (exit " + code + "). Is the browser app built? Run mac/build.sh and open it once.")
     return "Opened in the browser app: " + u
   }
   if (name === "browser_stats") {
     let text = ""
-    try { text = readFileSync(STATS, "utf8") } catch { return "No stats yet." }
+    try { text = readFileSync(STATS(), "utf8") } catch { return "No stats yet." }
     const g: Record<string, { n: number; ms: number; err: number }> = {}
     for (const l of text.split("\n").filter(Boolean)) {
       try { const o = JSON.parse(l); const e = (g[o.engine] ??= { n: 0, ms: 0, err: 0 }); e.n++; e.ms += o.ms; if (o.error || o.status >= 400) e.err++ } catch {}
