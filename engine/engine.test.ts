@@ -1,9 +1,10 @@
 import { test, expect } from "bun:test";
+import { join } from "node:path";
 // The engine fetches any URL it is given, so only the app may talk to it: no foreign Host (DNS rebinding),
 // no Origin / cross-site fetch (a web page aiming at 127.0.0.1), and it must quit when its parent dies.
 const port = 17000 + Math.floor(Math.random() * 2000);
 async function up(env: Record<string, string> = {}) {
-  const p = Bun.spawn([process.execPath, import.meta.dir + "/engine.ts"], { stdout: "ignore", stderr: "ignore", env: { ...process.env, PORT: String(port), ...env } });
+  const p = Bun.spawn([process.execPath, join(import.meta.dir, "engine.ts")], { stdout: "ignore", stderr: "ignore", env: { ...process.env, PORT: String(port), ...env } });
   for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${port}/`); return p; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error("engine did not start");
 }
@@ -37,15 +38,20 @@ test("a bad or non-http address gets a readable page that says what to type", as
   p.kill();
 });
 test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
-  const f = `${require("os").tmpdir()}/engine-test-${process.pid}.pid`;
-  const sh = Bun.spawn(["sh", "-c", `EXIT_WITH_PARENT=1 PORT=${port + 1} ${process.execPath} ${import.meta.dir}/engine.ts >/dev/null & echo $! > ${f}; wait`], { stdout: "ignore", stderr: "ignore" });
-  await new Promise((r) => setTimeout(r, 1000));
-  const pid = Number((await Bun.file(f).text()).trim());
+  // The parent is a Bun process that spawns the engine and prints its pid: no shell, no path spliced into a command line.
+  const parentSrc = `const c = Bun.spawn([process.execPath, process.env.ENGINE_PATH], { stdout: "ignore", stderr: "ignore", env: { ...process.env, EXIT_WITH_PARENT: "1", PORT: process.env.CHILD_PORT } }); console.log(c.pid); setInterval(() => {}, 1000);`;
+  const parent = Bun.spawn([process.execPath, "-e", parentSrc], { stdout: "pipe", stderr: "ignore", env: { ...process.env, ENGINE_PATH: join(import.meta.dir, "engine.ts"), CHILD_PORT: String(port + 1) } });
+  const reader = parent.stdout.getReader();
+  let out = "";
+  while (!out.includes("\n")) { const { value, done } = await reader.read(); if (done) break; out += new TextDecoder().decode(value); }
+  const pid = Number(out.trim());
+  expect(Number.isInteger(pid) && pid > 0).toBe(true);
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  await new Promise((r) => setTimeout(r, 1000));
   expect(alive()).toBe(true);
-  sh.kill("SIGKILL");
+  parent.kill();
   for (let i = 0; i < 40 && alive(); i++) await new Promise((r) => setTimeout(r, 200));
-  const still = alive(); if (still) process.kill(pid, "SIGKILL");
+  const still = alive(); if (still) process.kill(pid);
   expect(still).toBe(false);
 });
 test("error page escapes quotes in the URL and every response carries CSP and nosniff", async () => {
