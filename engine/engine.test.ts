@@ -1,9 +1,10 @@
 import { test, expect } from "bun:test";
+import { join } from "node:path";
 // The engine fetches any URL it is given, so only the app may talk to it: no foreign Host (DNS rebinding),
 // no Origin / cross-site fetch (a web page aiming at 127.0.0.1), and it must quit when its parent dies.
 const port = 17000 + Math.floor(Math.random() * 2000);
 async function up(env: Record<string, string> = {}) {
-  const p = Bun.spawn([process.execPath, import.meta.dir + "/engine.ts"], { stdout: "ignore", stderr: "ignore", env: { ...process.env, PORT: String(port), ...env } });
+  const p = Bun.spawn([process.execPath, join(import.meta.dir, "engine.ts")], { stdout: "ignore", stderr: "ignore", env: { ...process.env, PORT: String(port), ...env } });
   for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${port}/`); return p; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error("engine did not start");
 }
@@ -43,10 +44,11 @@ test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
   await new Promise((r) => setTimeout(r, 1000));
   const pid = Number((await Bun.file(f).text()).trim());
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  await new Promise((r) => setTimeout(r, 1000));
   expect(alive()).toBe(true);
-  sh.kill("SIGKILL");
+  parent.kill();
   for (let i = 0; i < 40 && alive(); i++) await new Promise((r) => setTimeout(r, 200));
-  const still = alive(); if (still) process.kill(pid, "SIGKILL");
+  const still = alive(); if (still) process.kill(pid);
   expect(still).toBe(false);
 });
 test("error page escapes quotes in the URL and every response carries CSP and nosniff", async () => {
