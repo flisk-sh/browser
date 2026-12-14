@@ -23,6 +23,16 @@ if grep -rIiE 'review thread[^.]{0,20}(is |are )?(still )?(open|unresolved)|unre
   echo "FAIL: a file says a review thread is open" >&2; exit 1
 fi
 
+# Review findings already raised on this work, as file predicates: a thread
+# stays open while the flagged code is still in the tree.
+bad() { echo "FAIL: review thread open: $1" >&2; exit 1; }
+for f in "$dir/docs/windows-ci.patch" "$dir/.github/workflows/windows.yml"; do
+  [ -f "$f" ] || continue
+  grep -q 'branches: \[main\]' "$f" && bad "$f triggers on main, the default branch is initial"
+  grep -q 'contents: read' "$f" || bad "$f has no read-only permissions"
+  grep -q 'timeout-minutes' "$f" || bad "$f has no job timeout"
+done
+
 if [ -n "${REVIEW_THREADS_JSON:-}" ]; then
   json=$(cat "$REVIEW_THREADS_JSON")
 else
