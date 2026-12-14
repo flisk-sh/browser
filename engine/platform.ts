@@ -55,3 +55,20 @@ export function shellCommand(platform: Platform, env: Env, opts: { pwsh?: boolea
   const shell = env.SHELL || (platform === "darwin" ? "/bin/zsh" : "/bin/sh")
   return { cmd: [shell, "-l"], pty: true, zshShim: /zsh$/.test(shell) }
 }
+
+/** argv that kills a process and its children on win32 (taskkill /T /F); null on POSIX, where the process group is signalled instead. */
+export function killTreeCommand(platform: Platform, pid: number): string[] | null {
+  if (platform !== "win32") return null
+  return ["taskkill", "/PID", String(Math.floor(pid)), "/T", "/F"]
+}
+
+/** Environment for the terminal child: secrets dropped, TERM set, zsh shim only where shellCommand allows it. */
+export function termEnv(platform: Platform, env: Env, home: string, zdotDir: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && !/^(TERM_TOKEN|BENCH|BROWSER_DEMO)$/.test(k)) out[k] = v
+  out.TERM = "xterm-256color"; out.COLORTERM = "truecolor"
+  if (shellCommand(platform, env).zshShim && !env.FLISK_TERM_RAW) {
+    out.FLISK_ZDOTDIR_ORIG = env.ZDOTDIR || home; out.ZDOTDIR = zdotDir
+  }
+  return out
+}
