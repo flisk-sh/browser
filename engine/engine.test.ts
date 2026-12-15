@@ -37,17 +37,87 @@ test("a bad or non-http address gets a readable page that says what to type", as
   p.kill();
 });
 test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
-  const f = `${require("os").tmpdir()}/engine-test-${process.pid}.pid`;
-  const sh = Bun.spawn(["sh", "-c", `EXIT_WITH_PARENT=1 PORT=${port + 1} ${process.execPath} ${import.meta.dir}/engine.ts >/dev/null & echo $! > ${f}; wait`], { stdout: "ignore", stderr: "ignore" });
-  await new Promise((r) => setTimeout(r, 1000));
-  const pid = Number((await Bun.file(f).text()).trim());
-  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  expect(alive()).toBe(true);
-  sh.kill("SIGKILL");
-  for (let i = 0; i < 40 && alive(); i++) await new Promise((r) => setTimeout(r, 200));
-  const still = alive(); if (still) process.kill(pid, "SIGKILL");
-  expect(still).toBe(false);
-});
+  const base = `${require("os").tmpdir()}/engine-test-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const pidFile = `${base}.pid`;
+  const errFile = `${base}.err`;
+  const entry = `${import.meta.dir}/engine.ts`;
+  const url = `http://127.0.0.1:${port + 1}/`;
+  const sh = Bun.spawn([
+    "sh",
+    "-c",
+    `EXIT_WITH_PARENT=1 PORT="$4" "$0" "$1" >/dev/null 2>"$2" & echo $! > "$3"; wait`,
+    process.execPath,
+    entry,
+    errFile,
+    pidFile,
+    String(port + 1),
+  ], { stdout: "ignore", stderr: "ignore" });
+  let pid = 0;
+  const alive = () => {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+  };
+  const readPid = async () => {
+    try {
+      const raw = (await Bun.file(pidFile).text()).trim();
+      const n = Number(raw);
+      return Number.isInteger(n) && n > 0 ? n : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const startupError = async (why: string, lastHttp: string) => {
+    const stderr = (await Bun.file(errFile).text().catch(() => "")).trim();
+    return new Error(
+      `engine failed to start (${entry}, child ${pid || "unknown"} ${why}${lastHttp ? `; last HTTP: ${lastHttp}` : ""}): ${stderr || "no stderr"}`,
+    );
+  };
+  try {
+    const readyBy = Date.now() + 6000;
+    let ready = false;
+    let lastHttp = "no response";
+    while (Date.now() < readyBy) {
+      if (!pid) pid = await readPid();
+      if (!pid) {
+        await Bun.sleep(100);
+        continue;
+      }
+      if (!alive()) throw await startupError("exited before becoming ready", lastHttp);
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(500) });
+        const body = await res.text();
+        lastHttp = `HTTP ${res.status} ${JSON.stringify(body.slice(0, 120))}`;
+        if (res.status === 400 && body.includes("This is the browser reader") && alive()) {
+          ready = true;
+          break;
+        }
+      } catch (error) {
+        lastHttp = error instanceof Error ? error.message : String(error);
+      }
+      await Bun.sleep(100);
+    }
+    if (!ready) {
+      throw await startupError(
+        pid ? `never served GET / as HTTP 400 with "This is the browser reader"` : "pid file was not written",
+        lastHttp,
+      );
+    }
+    expect(alive()).toBe(true);
+    sh.kill("SIGKILL");
+    const exitedBy = Date.now() + 8000;
+    while (Date.now() < exitedBy && alive()) await Bun.sleep(200);
+    const survived = alive();
+    if (survived) {
+      try { process.kill(pid, "SIGKILL"); } catch {}
+      throw new Error(`engine child ${pid} stayed alive after its parent was SIGKILLed`);
+    }
+  } finally {
+    if (alive()) { try { process.kill(pid, "SIGKILL"); } catch {} }
+    try { sh.kill("SIGKILL"); } catch {}
+    try { require("fs").rmSync(pidFile, { force: true }); } catch {}
+    try { require("fs").rmSync(errFile, { force: true }); } catch {}
+  }
+}, 20000);
 test("error page escapes quotes in the URL and every response carries CSP and nosniff", async () => {
   const p = await up();
   const q = `http://127.0.0.1:${port}/`;
