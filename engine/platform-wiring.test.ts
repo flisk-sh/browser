@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { homedir, tmpdir } from "os"
 import { dirname, join } from "path"
 import { controlSock } from "./control"
@@ -69,8 +69,10 @@ test.skipIf(!posix)("browser_stats reads the Windows stats path on win32", async
   const p = statsPath("win32", { LOCALAPPDATA: dir }, homedir())
   mkdirSync(dirname(p), { recursive: true })
   writeFileSync(p, JSON.stringify({ engine: "bun", ms: 100, status: 200 }) + "\n")
-  const { reply } = await mcp("win32", { LOCALAPPDATA: dir }, "browser_stats", {})
-  expect(reply.result.content[0].text).toBe("bun: 1 loads, avg 100 ms, 0 errors")
+  try {
+    const { reply } = await mcp("win32", { LOCALAPPDATA: dir }, "browser_stats", {})
+    expect(reply.result.content[0].text).toBe("bun: 1 loads, avg 100 ms, 0 errors")
+  } finally { rmSync(p, { force: true }); rmSync(dir, { recursive: true, force: true }) }  // on posix the backslash path is a stray file next to dir
 })
 
 test("stats path is unchanged on darwin", () => {
