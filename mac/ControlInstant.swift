@@ -1,0 +1,212 @@
+// Commands that need no model. A wrong match is worse than no match, so anything unsure returns nil
+// and the model plans it.
+import Foundation
+
+func controlInstant(_ heard: String, screen: ControlScreen?) -> ControlAction? {
+  let s = stripLead(heard)
+  guard !s.isEmpty else { return nil }
+  if let rest = after("type", s) { return typed(rest) }
+  let c = collapse(cleanTail(s))
+  if let a = fixed[c.lowercased()] { return a }
+  if let rest = after("press", c) { return combo(rest) }
+  if let rest = after("open", c) { return clicking(rest, screen) ?? opening(rest) }   // "open pull requests" is the link on this page when there is one
+  if let rest = after("click", c) { return clicking(rest, screen) }
+  return nil
+}
+
+// MARK: fixed phrases
+
+private let fixed: [String: ControlAction] = {
+  var m: [String: ControlAction] = [
+    "scroll up": .scroll(.up), "scroll down": .scroll(.down),
+    "scroll left": .scroll(.left), "scroll right": .scroll(.right),
+    "go back": .press("cmd+["), "go forward": .press("cmd+]"),
+    "zoom in": .press("cmd+="), "zoom out": .press("cmd+-"),
+    "undo": .press("cmd+z"), "redo": .press("cmd+shift+z"),
+    "paste": .press("cmd+v"), "paste it": .press("cmd+v"), "paste that": .press("cmd+v"),
+    "select all": .press("cmd+a"),
+  ]
+  for p in ["next tab"] { m[p] = .press("ctrl+tab") }
+  for p in ["previous tab", "prev tab"] { m[p] = .press("ctrl+shift+tab") }
+  for p in ["new tab", "open a new tab", "open new tab"] { m[p] = .press("cmd+t") }
+  for p in ["close tab", "close this tab", "close the tab", "close current tab"] { m[p] = .press("cmd+w") }
+  for p in ["copy", "copy it", "copy that", "copy this"] { m[p] = .press("cmd+c") }
+  return m
+}()
+
+// MARK: cleaning
+
+private let leadFillers = ["please", "hey", "okay", "ok", "can you", "could you", "would you", "will you",
+                           "go ahead and", "i want you to", "i would like you to", "i'd like you to", "i want to",
+                           "just", "now", "and"]
+private let tailFillers = [" please", " for me", " now", " thanks", " thank you"]
+
+private func stripLead(_ text: String) -> String {
+  var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+  var again = true
+  while again {
+    again = false
+    for f in leadFillers {
+      guard let r = s.range(of: f, options: [.caseInsensitive, .anchored]) else { continue }
+      let rest = s[r.upperBound...]
+      if let c = rest.first, c.isLetter || c.isNumber || c == "'" { continue }  // "okay" is not "ok" + "ay"
+      s = String(rest).trimmingCharacters(in: CharacterSet(charactersIn: " ,\t\n"))
+      again = true
+      break
+    }
+  }
+  return s
+}
+
+/// Drops trailing punctuation and filler, keeping the person's casing.
+private func cleanTail(_ text: String) -> String {
+  var t = text
+  let punct = CharacterSet(charactersIn: ".!?,;: \t\n")
+  var again = true
+  while again {
+    again = false
+    t = t.trimmingCharacters(in: punct)
+    for f in tailFillers where t.lowercased().hasSuffix(f) {
+      t = String(t.dropLast(f.count)); again = true
+    }
+  }
+  return t
+}
+
+private func collapse(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+
+/// The rest of `s` after a leading command word, or nil when `s` does not start with it.
+private func after(_ word: String, _ s: String) -> String? {
+  guard let r = s.range(of: word, options: [.caseInsensitive, .anchored]),
+        let c = s[r.upperBound...].first, c.isWhitespace else { return nil }
+  let rest = s[r.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+  return rest.isEmpty ? nil : rest
+}
+
+// MARK: type
+
+private let joiners = [" and press", " then press", " and hit", " and click", " and open", " and send",
+                       " and submit", " and enter", " and return", " and then ", " then "]
+
+private let typingTalk: Set<String> = ["in", "into", "on", "my", "your", "the", "a", "an", "of", "it", "this", "that", "here", "there", "something", "anything"]
+
+private func typed(_ rest: String) -> ControlAction? {
+  var t = rest
+  let low = " " + t.lowercased()
+  if joiners.contains(where: { low.contains($0) }) { return nil }  // more than one thing
+  // Dictation adds punctuation, so a second command can follow a full stop or a comma. Unsure: let the model plan it.
+  if t.range(of: #"[.,;!?]\s+(and\s+|then\s+)?(press|click|open|hit|enter|send|submit|search|go|scroll)\b"#,
+             options: [.regularExpression, .caseInsensitive]) != nil { return nil }
+  // "type your name in the box" is an instruction, not text.
+  if let first = t.lowercased().split(separator: " ").first, typingTalk.contains(String(first)) { return nil }
+  if t.hasSuffix(".") && !t.hasSuffix("..") { t.removeLast() }       // the recognizer adds a full stop
+  for (open, close) in [("\"", "\""), ("\u{201C}", "\u{201D}")] where t.count > 1 && t.hasPrefix(open) && t.hasSuffix(close) {
+    t = String(t.dropFirst().dropLast())
+  }
+  return t.isEmpty ? nil : .type(text: t, into: nil)
+}
+
+// MARK: press
+
+private let modifierNames: [String: String] = [
+  "cmd": "cmd", "command": "cmd", "meta": "cmd", "\u{2318}": "cmd",
+  "ctrl": "ctrl", "control": "ctrl",
+  "alt": "alt", "option": "alt", "opt": "alt",
+  "shift": "shift",
+]
+private let keyNames: [String: String] = [
+  "return": "return", "enter": "return", "escape": "escape", "esc": "escape", "tab": "tab", "space": "space",
+  "delete": "delete", "backspace": "delete", "up": "up", "down": "down", "left": "left", "right": "right",
+  "home": "home", "end": "end",
+]
+
+private func combo(_ rest: String) -> ControlAction? {
+  let spaced: String = rest.lowercased().replacingOccurrences(of: "+", with: " ")
+  let skip: Set<String> = ["plus", "arrow", "key"]
+  let words: [String] = spaced.split(whereSeparator: \.isWhitespace).map(String.init).filter { !skip.contains($0) }
+  var mods: [String] = []
+  var key: String?
+  for w in words {
+    if let m = modifierNames[w] { if !mods.contains(m) { mods.append(m) }; continue }
+    guard key == nil else { return nil }
+    if let k = keyNames[w] { key = k }
+    else if w.count == 1, isPlainKey(w.first!) { key = w }
+    else if w.count <= 3, w.first == "f", let n = Int(w.dropFirst()), (1...12).contains(n) { key = w }
+    else { return nil }
+  }
+  guard let key else { return nil }
+  let order = ["cmd", "ctrl", "alt", "shift"].filter { mods.contains($0) }
+  return .press((order + [key]).joined(separator: "+"))
+}
+
+private func isPlainKey(_ c: Character) -> Bool {
+  c.isASCII && (c.isLetter || c.isNumber || "[]=-,./;'`\\".contains(c))
+}
+
+// MARK: open
+
+private let notFiles: Set<String> = ["app", "md", "txt", "pdf", "py", "js", "ts", "json", "doc", "docx", "xls", "xlsx",
+                                     "png", "jpg", "jpeg", "gif", "zip", "dmg", "swift", "rs", "csv", "html", "css", "php", "rtf", "yml", "yaml", "mov",
+                                     "mp3", "mp4", "xml", "toml", "log", "c", "h", "cpp", "go", "rb", "java", "kt", "lua"]
+private let notApps: Set<String> = ["and", "then", "to", "for", "with", "in", "on", "at", "from", "my", "the", "a", "an",
+                                    "new", "this", "that", "it", "also", "so", "i", "me", "up", "down", "tab", "window",
+                                    "page", "link", "file", "folder", "first", "second", "third", "last", "next", "previous", "result", "results", "email",
+                                    "emails", "one", "latest", "recent", "top", "message", "item", "button", "tabs"]
+private let notAloneApps: Set<String> = ["settings", "preferences", "menu", "sidebar", "downloads", "history", "bookmarks",
+                                         "inbox", "document", "documents", "files"]
+
+private func opening(_ raw: String) -> ControlAction? {
+  let r = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".,!?; "))
+  guard !r.isEmpty else { return nil }
+  let lower = r.lowercased()
+  if (lower.hasPrefix("http://") || lower.hasPrefix("https://")) && !r.contains(where: \.isWhitespace) { return .openURL(r) }
+  let spoken = r.replacingOccurrences(of: " dot ", with: ".", options: .caseInsensitive)
+  if spoken.range(of: #"^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}(/\S*)?$"#, options: .regularExpression) != nil {
+    let tld = spoken.split(separator: "/")[0].split(separator: ".").last!.lowercased()
+    return notFiles.contains(tld) ? nil : .openURL("https://" + spoken)
+  }
+  let words = lower.split(separator: " ").map(String.init)
+  guard (1...4).contains(words.count), !words.contains(where: notApps.contains),
+        !(words.count == 1 && notAloneApps.contains(words[0])),
+        r.range(of: #"^[\p{L}\p{N}][\p{L}\p{N} .&'+-]*$"#, options: .regularExpression) != nil else { return nil }
+  return .open(app: r)
+}
+
+// MARK: click
+
+private func fold(_ s: String) -> String {
+  collapse(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil))
+    .trimmingCharacters(in: CharacterSet(charactersIn: " .,:;!?\u{2026}\"'\u{201C}\u{201D}\u{2018}\u{2019}()"))
+}
+private func words(_ s: String) -> [String] { fold(s).split { !($0.isLetter || $0.isNumber) }.map(String.init) }
+
+private let pointing: Set<String> = ["first", "second", "third", "fourth", "fifth", "last", "next", "previous", "prev", "this",
+                                      "that", "it", "here", "there", "top", "bottom", "one"]
+
+private func clicking(_ raw: String, _ screen: ControlScreen?) -> ControlAction? {
+  guard let screen else { return nil }
+  var t = raw
+  for p in ["on ", "the "] where t.lowercased().hasPrefix(p) { t = String(t.dropFirst(p.count)) }
+  var targets = [fold(t)]
+  for suffix in [" button", " link", " tab", " icon"] where targets[0].hasSuffix(suffix) {
+    targets.append(String(targets[0].dropLast(suffix.count)))
+  }
+  let candidates = screen.elements.filter { $0.role != "text" && !fold($0.label).isEmpty }
+  for target in targets where !target.isEmpty {
+    let exact = candidates.filter { fold($0.label) == target }
+    if !exact.isEmpty { return exact.count == 1 ? .click(exact[0].id) : nil }
+  }
+  for target in targets where target.count >= 3 {
+    let need = words(target)
+    if need.contains(where: pointing.contains) { continue }   // "the second link" points, it does not name
+    let near = candidates.filter { contains(words($0.label), need) }
+    if !near.isEmpty { return near.count == 1 ? .click(near[0].id) : nil }
+  }
+  return nil
+}
+
+/// Whole words only: "send" is in "Send now" but not in "Resend".
+private func contains(_ have: [String], _ need: [String]) -> Bool {
+  guard !need.isEmpty, have.count >= need.count else { return false }
+  return (0...(have.count - need.count)).contains { Array(have[$0..<($0 + need.count)]) == need }
+}

@@ -137,6 +137,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     lazy var term = TerminalPane(app: self)
     lazy var chat = ChatPane(app: self)
     lazy var toolsPop = ToolsPopover(app: self)
+    lazy var control = ControlPanel(app: self)
     // status-bar cluster (Status.swift, Probes.swift)
     lazy var keepAwake: KeepAwake = { let k = KeepAwake(); k.onChange = { [weak self] in self?.refreshChips(); self?.awakeTick() }; return k }()
     lazy var portsPop = PortsPopover(app: self)
@@ -357,6 +358,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         toolbar.reload.onClick = { [weak self] in self?.reloadOrStop() }
         toolbar.chat.onClick = { [weak self] in self?.toggleChat() }
         toolbar.tools.onClick = { [weak self] in self?.toggleTools() }
+        toolbar.control.onClick = { [weak self] in self?.toggleControl() }
         toolbar.device.onClick = { [weak self] in self?.toggleDevice() }
         toolbar.downloads.onClick = { [weak self] in self?.toggleDownloads() }
         statusBar.engine.onClick = { [weak self] in self?.toggleEngine() }
@@ -397,6 +399,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             toolbar.leadingAnchor.constraint(equalTo: side.trailingAnchor), toolbarTrail,
             toolbar.topAnchor.constraint(equalTo: root.topAnchor), toolbar.heightAnchor.constraint(equalToConstant: Theme.toolbarH),
         ])   // container, terminal and chat are placed by applyLayout (Layout.swift)
+        control.install(in: root, over: container)
         toolbar.setPrivate(isPrivate)
         toolbar.downloads.isHidden = sideShown
         refreshChrome()
@@ -659,6 +662,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         }
         cmd("new", L("cmd.new"), "plus", "⌘T") { [weak self] in self?.newTab() }
         cmd("agent", L("cmd.agent"), "sparkles", nil, L("cmd.agent_sub"), ["agent", "claude", "codex", "ai"]) { [weak self] in self?.newAgent() }
+        cmd("control", L("cmd.control"), "waveform", "\u{2303}\u{2325}Space", L("cmd.control_sub"), ["control", "voice", "talk", "speak", "dictate", "click", "ai"]) { [weak self] in self?.control.show() }
         cmd("annotate", L("cmd.annotate"), "pencil.tip.crop.circle", nil, L("cmd.annotate_sub"), ["annotate", "fix", "contrast", "highlight", "feedback"]) { [weak self] in self?.toggleAnnotate() }
         cmd("close", L("cmd.close"), "xmark", "⌘W") { [weak self] in self?.closeTab() }
         cmd("pin", cur?.pinned == true ? L("cmd.unpin") : L("cmd.pin"), "pin", "⌘D", nil, ["pin", "unpin"]) { [weak self] in self?.togglePin() }
@@ -742,6 +746,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tlm, L("menu.files"), #selector(revealFiles), "f", [.command, .shift])
         item(tlm, L("menu.terminal"), #selector(toggleTerminal), "j")
         item(tlm, L("menu.chat"), #selector(toggleChat), ";")
+        item(tlm, L("menu.control"), #selector(toggleControl), "")
         item(tlm, L("menu.annotate"), #selector(toggleAnnotate), "")
         item(tlm, L("menu.agent_settings"), #selector(showAgentSettings), "")
         item(tlm, L("menu.device"), #selector(toggleDevice), "m", [.command, .option])

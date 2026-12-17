@@ -5,4 +5,6 @@
      is embedded, so build.sh adds it only when PROFILE and TEAM_ID are set. See ARCHITECTURE.md, "Passkeys". -->
 <key>com.apple.developer.web-browser.public-key-credential</key><true/>
   <key>com.apple.security.automation.apple-events</key><true/>
+  <!-- Control (ControlVoice.swift): on-device speech, only while the talk button or key is held -->
+  <key>com.apple.security.device.audio-input</key><true/>
 </dict></plist>

@@ -85,6 +85,8 @@ final class ChatPane: NSView, WKNavigationDelegate, WKUIDelegate {
         if let u = a.request.url, ["http", "https"].contains(u.scheme ?? "") { app?.addTab(url: u) }
         return nil
     }
+    func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler done: @escaping (WKPermissionDecision) -> Void) { done(.deny) }   // see Folders.swift
 }
 
 // MARK: Bun preview (launch only)

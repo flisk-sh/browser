@@ -24,6 +24,8 @@ cat > build/browser.app/Contents/Info.plist <<P
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 <key>LSFileQuarantineEnabled</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>browser asks Dia for its tabs when you import from it.</string>
+<key>NSMicrophoneUsageDescription</key><string>Control listens only while you hold the talk button or key. Your voice stays on this Mac.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Control turns your words into text on this Mac. Nothing is sent to Apple.</string>
 </dict></plist>
 P
 # signing. Default is ad hoc, which is fine for running locally and carries NO entitlements, so sites outside this app's own
@@ -41,7 +43,7 @@ if [ "$SIGN_ID" != "-" ] && [ -n "$PROFILE" ] && [ -n "$TEAM_ID" ]; then
 fi
 if [ "$SIGN_ID" = "-" ]; then codesign --force --sign - "$APP"
 elif [ -f "$ENT" ]; then codesign --force --options runtime --timestamp --sign "$SIGN_ID" --entitlements "$ENT" "$APP"
-else   # no passkey profile: still sign in the Apple events entitlement, which the Dia import needs
-  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.automation.apple-events</key><true/></dict></plist>' > build/events.entitlements
+else   # no passkey profile: still sign in the Apple events entitlement (Dia import) and the microphone entitlement (Control)
+  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.automation.apple-events</key><true/><key>com.apple.security.device.audio-input</key><true/></dict></plist>' > build/events.entitlements
   codesign --force --options runtime --timestamp --sign "$SIGN_ID" --entitlements build/events.entitlements "$APP"; fi
 echo built mac/build/browser.app

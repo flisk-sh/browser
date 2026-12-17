@@ -77,7 +77,7 @@ browser is a lightweight browser for simple pages and AI agents, with an escape 
 
 **Shipped today**
 
-- **Mac app:** vertical sidebar tabs, command bar and palette, pinned tabs, spaces, profiles, split-view layouts, terminal pane, Agent Control (opt-in).
+- **Mac app:** vertical sidebar tabs, command bar and palette, pinned tabs, spaces, profiles, split-view layouts, terminal pane, Control (say it or type it, and the page does it), Agent Control (opt-in).
 - **Bun reader:** static fetch, strip and restyle on 127.0.0.1:7777, as the light preview.
 - **MCP server:** the tools that `tools/list` returns in `engine/mcp.ts`, including page tools that drive the Mac app when Agent Control is on.
 - **Interface languages:** one catalog per language in `mac/i18n/` (see `mac/i18n/README.md`).
@@ -219,6 +219,18 @@ How it works: `engine/term.ts` (Bun, native pty via `Bun.spawn` `terminal`) runs
 
 **Debug hook.** `open --env BROWSER_DEMO=<state> mac/build/browser.app` opens a UI state at launch for screenshots: `palette`, `plus`, `tip`, `toast`, `terminal`, `layouts`, `sidechat`, `tools`, `pins`, `ports`, `connections`, `resources`, `updates`, `awake`, `device`, `simulator`, `language`, `welcome`. Popovers close when the app loses focus, so capture them within a few seconds of launch. Demo launches never write the saved layout or session. The terminal swaps the shell prompt for a plain one (zsh only) because powerline glyphs need a patched font that is not shipped.
 
+#### Control: say it or type it
+
+Press the sound wave button in the toolbar, or hold `Control+Option+Space` and talk. It works on the page you have open, with no extension, no second app and no Accessibility permission.
+
+- **Simple commands need no AI and send nothing:** "scroll down", "click Archive", "open pull requests" (a link on the page, an open tab, or a search), "open github.com", "go back", "new tab", "type hello", "press escape".
+- **Anything else needs an AI that you choose** with the gear in the panel: Flisk with your free key, Claude with your own key, or a model in Ollama on this Mac. None is chosen until you do. Your words, the page's visible controls and a little of its text are then sent to that AI, and to nobody else.
+- **It asks first** before it sends, posts, buys, deletes, submits a form, or presses a button you did not name. `Escape` stops it.
+- **It never reads or types into** password, card and one-time-code fields. In a private window it never uses an AI.
+- **Your voice stays on the Mac.** Speech is recognized on the device, only while you hold the key or button. If your language is not on the Mac yet, it says so and you can type.
+
+It cannot see inside frames from other sites, or things drawn on a canvas. The same idea for every other Mac app is [Flisk Control](https://github.com/flisk-sh/control).
+
 ### Configuration
 
 | Setting | Default | What it changes |
@@ -229,6 +241,7 @@ How it works: `engine/term.ts` (Bun, native pty via `Bun.spawn` `terminal`) runs
 | `BROWSER_RENDER_MAX` | `4` | Renders that run at once. The rest queue. |
 | `BROWSER_AGENT_MAX_TABS` | `64` | Cap on background tabs opened by agents. |
 | `BROWSER_AGENT_IDLE_SEC` | `600` | Idle agent tabs are reaped after this many seconds (10 min). |
+| `BROWSER_CONTROL_OLLAMA_PORT` | `11434` | Port of the Ollama on this Mac that Control uses when you chose Ollama. |
 | `BROWSER_AGENT_CONTROL=1` | off | Turns Agent Control on for one run (tests) without saving. |
 | `BROWSER_DEMO=<state>` | unset | Opens a UI state at launch for screenshots (see Debug hook). |
 | `BROWSER_LANG=<code>` | system language | Forces an interface language. |
@@ -356,6 +369,7 @@ For pages that need JavaScript, `js: "auto"` re-reads thin pages in the app's sa
 
 - **Private addresses are refused.** `fetch_page` and `search` refuse URLs an agent should not reach: hosts that are or resolve to loopback, private (RFC1918), link-local or cloud metadata (169.254.169.254), CGNAT, multicast or unspecified addresses (IPv4, IPv6 and IPv4-mapped), and names ending `.local`, `.internal` or `.localhost`. The check runs before the request and on each of up to 5 redirect hops, and the error names `BROWSER_ALLOW_PRIVATE_FETCH=1`, which turns it off for one run. The app's own reader and the browser are not affected.
 - **Reader answers only the app.** The reader on 127.0.0.1:7777 refuses foreign Host headers, Origin-carrying requests and cross-site fetches. Its output is inert markup: no script, no framing, no outside connections except images.
+- **Control treats the page as data.** Page text can reach the AI you chose, but a plain-code check (`mac/ControlGate.swift`) judges every step it plans, and risky or unexpected steps wait for your yes. Control does not use the Agent Control socket, and its page script runs where the page cannot see it. Keys are kept in `~/.flisk-control/` (mode 0600), shared with the Flisk Control app.
 - **Agent Control is opt-in.** A local process that can reach `~/Library/Application Support/browser/control.sock` (mode 0600) can read and click inside your logged-in pages, so it is off by default, needs one click in the app, and never reaches private windows.
 - **JS rendering is isolated.** The Bun reader never runs page JavaScript. Thin pages are rendered in an isolated, non-persistent WKWebView tab that is closed afterwards.
 - **Terminal pane.**

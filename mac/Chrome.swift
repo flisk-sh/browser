@@ -22,6 +22,7 @@ final class PageToolbar: NSView {
     let device = HoverButton(symbol: "ipad.and.iphone", key: "tip.device", args: ["keys": "\u{2325}\u{2318}M"], size: 14)
     let downloads = HoverButton(symbol: "arrow.down.circle", key: "tip.downloads", size: 14)
     let tools = HoverButton(symbol: "square.grid.2x2", key: "tip.tools", size: 14)
+    let control = HoverButton(symbol: "waveform", key: "tip.control", size: 14, weight: .semibold)
     // "Private": a label, not a button. A private window has no action to offer, so it does not look like one.
     // Shown only in a private window.
     let badge = Surface()
@@ -73,7 +74,7 @@ final class PageToolbar: NSView {
                                      badgeStack.centerYAnchor.constraint(equalTo: badge.centerYAnchor)])
 
         let line = Surface(); line.fill = Theme.hairline; line.passthrough = true
-        for v in [back, forward, reload, box, device, downloads, tools, badge, chat, line] as [NSView] { addSubview(v) }
+        for v in [back, forward, reload, box, control, device, downloads, tools, badge, chat, line] as [NSView] { addSubview(v) }
         lead = back.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
         chatAfterTools = chat.leadingAnchor.constraint(equalTo: tools.trailingAnchor, constant: 8)
         badgeAfterTools = badge.leadingAnchor.constraint(equalTo: tools.trailingAnchor, constant: 8)
@@ -84,7 +85,8 @@ final class PageToolbar: NSView {
             reload.leadingAnchor.constraint(equalTo: forward.trailingAnchor, constant: 2), reload.centerYAnchor.constraint(equalTo: centerYAnchor),
             box.leadingAnchor.constraint(equalTo: reload.trailingAnchor, constant: 10), box.centerYAnchor.constraint(equalTo: centerYAnchor),
             box.heightAnchor.constraint(equalToConstant: 28),
-            device.leadingAnchor.constraint(equalTo: box.trailingAnchor, constant: 8), device.centerYAnchor.constraint(equalTo: centerYAnchor),
+            control.leadingAnchor.constraint(equalTo: box.trailingAnchor, constant: 8), control.centerYAnchor.constraint(equalTo: centerYAnchor),
+            device.leadingAnchor.constraint(equalTo: control.trailingAnchor, constant: 4), device.centerYAnchor.constraint(equalTo: centerYAnchor),
             downloads.leadingAnchor.constraint(equalTo: device.trailingAnchor, constant: 4), downloads.centerYAnchor.constraint(equalTo: centerYAnchor),
             tools.leadingAnchor.constraint(equalTo: downloads.trailingAnchor, constant: 4), tools.centerYAnchor.constraint(equalTo: centerYAnchor),
             chatAfterTools, chat.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), chat.centerYAnchor.constraint(equalTo: centerYAnchor),

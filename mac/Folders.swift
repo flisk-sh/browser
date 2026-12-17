@@ -138,4 +138,9 @@ extension App: WKUIDelegate {
         if let u = a.request.url, isOpenableWeb(u), let src = owner(w) { openGrouped(u, from: src, foreground: false) }
         return nil
     }
+
+    /// Control's microphone text in Info.plist (build.sh) would also let WebKit offer the microphone to web pages. Pages had no
+    /// microphone or camera before Control, and that stays so.
+    func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler done: @escaping (WKPermissionDecision) -> Void) { done(.deny) }
 }

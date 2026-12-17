@@ -51,6 +51,7 @@ Status: `works`, `degraded`, `n/a` (Mac app only) or `todo`.
 | 43 | Sync across devices | n/a | WKWebView/macOS feature in the Mac app; no engine code and no Windows app shell yet. |
 | 44 | Translate whole page | n/a | WKWebView/macOS feature in the Mac app; no engine code and no Windows app shell yet. |
 | 45 | Import from another browser | n/a | WKWebView/macOS feature in the Mac app; no engine code and no Windows app shell yet. |
+| 46 | Control: say it or type it, and the open page does it | n/a | WKWebView/macOS feature in the Mac app; no engine code and no Windows app shell yet. |
 
 ## Engine components outside the numbered rows
 
