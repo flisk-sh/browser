@@ -523,7 +523,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func makeTab(space: UUID) -> Tab {
         let t = Tab(config: config)
         t.space = space; t.isPrivate = isPrivate
-        t.onCreate = { [weak self] w in w.navigationDelegate = self; w.uiDelegate = self; w.autoresizingMask = [.width, .height] }
+        t.onCreate = { [weak self] w in w.navigationDelegate = self; w.uiDelegate = self; w.autoresizingMask = [.width, .height]
+            if self?.control.mic.live == true { w.setAllMediaPlaybackSuspended(true) } }   // Control is listening: no page may talk to it
         return t
     }
     func restore() -> Bool {
@@ -662,7 +663,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         }
         cmd("new", L("cmd.new"), "plus", "⌘T") { [weak self] in self?.newTab() }
         cmd("agent", L("cmd.agent"), "sparkles", nil, L("cmd.agent_sub"), ["agent", "claude", "codex", "ai"]) { [weak self] in self?.newAgent() }
-        cmd("control", L("cmd.control"), "waveform", "\u{2303}\u{2325}Space", L("cmd.control_sub"), ["control", "voice", "talk", "speak", "dictate", "click", "ai"]) { [weak self] in self?.control.show() }
+        cmd("control", L("cmd.control"), "waveform", "\u{2303}\u{2325}Space", L("cmd.control_sub"), ["control", "voice", "talk", "speak", "dictate", "click", "ai"]) { [weak self] in self?.control.open() }
         cmd("annotate", L("cmd.annotate"), "pencil.tip.crop.circle", nil, L("cmd.annotate_sub"), ["annotate", "fix", "contrast", "highlight", "feedback"]) { [weak self] in self?.toggleAnnotate() }
         cmd("close", L("cmd.close"), "xmark", "⌘W") { [weak self] in self?.closeTab() }
         cmd("pin", cur?.pinned == true ? L("cmd.unpin") : L("cmd.pin"), "pin", "⌘D", nil, ["pin", "unpin"]) { [weak self] in self?.togglePin() }

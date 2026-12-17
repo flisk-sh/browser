@@ -28,22 +28,54 @@ private final class Feeder: @unchecked Sendable {
   }
 }
 
+/// Why listening ended without words.
+enum ControlDeaf: Equatable { case quiet, dictationOff, failed(String) }
+
+/// What the panel needs from something that hears. The self-test puts words in without a microphone.
+@MainActor protocol ControlHearing: AnyObject {
+  func start(onPartial: @escaping @MainActor (String) -> Void, onTurn: @escaping @MainActor (String) -> Void, onDeaf: @escaping @MainActor (ControlDeaf) -> Void) throws
+  func cancel()
+}
+
+/// Knows when the person is done: they said something and then paused. Says so too when nobody speaks for a while.
+@MainActor final class ControlTurn {
+  private let pause: TimeInterval, quick: TimeInterval, patience: TimeInterval
+  private let done: @MainActor (String) -> Void, quiet: @MainActor () -> Void
+  private var last = "", timer: DispatchWorkItem?
+  /// quick: the shorter pause after a complete simple command such as "scroll down".
+  init(pause: TimeInterval = 0.9, quick: TimeInterval = 0.4, patience: TimeInterval = 20, done: @escaping @MainActor (String) -> Void, quiet: @escaping @MainActor () -> Void) {
+    self.pause = pause; self.quick = quick; self.patience = patience; self.done = done; self.quiet = quiet
+    arm(patience) { quiet() }
+  }
+  func heard(_ t: String) {
+    let t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !t.isEmpty, t != last else { return }
+    last = t; arm(controlIsWhole(t) ? quick : pause) { [weak self] in self?.finish() }
+  }
+  func finish() { end(); if last.isEmpty { quiet() } else { done(last) } }
+  func end() { timer?.cancel(); timer = nil }
+  private func arm(_ s: TimeInterval, _ f: @escaping @MainActor () -> Void) {
+    timer?.cancel()
+    let w = DispatchWorkItem { MainActor.assumeIsolated { f() } }
+    timer = w; DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
+  }
+}
+
 @MainActor
-final class ControlVoice {
+final class ControlVoice: ControlHearing {
   private let locale: Locale
   private var engine: AVAudioEngine?
   private var request: SFSpeechAudioBufferRecognitionRequest?
   private var task: SFSpeechRecognitionTask?
   private var feeder: Feeder?
   private var observer: NSObjectProtocol?
-  private var text = ""
   private var generation = 0
-  private var waiter: CheckedContinuation<Void, Never>?
-  private var onPartial: (@MainActor (String) -> Void)?
+  private var turn: ControlTurn?
+  private var onPartial: (@MainActor (String) -> Void)?, onDeaf: (@MainActor (ControlDeaf) -> Void)?
 
   init(locale: Locale) { self.locale = locale }
 
-  func start(onPartial: @escaping @MainActor (String) -> Void) throws {
+  func start(onPartial: @escaping @MainActor (String) -> Void, onTurn: @escaping @MainActor (String) -> Void, onDeaf: @escaping @MainActor (ControlDeaf) -> Void) throws {
     cancel()                                    // a second start() begins again cleanly
     guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
       throw ControlError("Speech recognition is off. Turn it on in System Settings > Privacy & Security > Speech Recognition.")
@@ -78,10 +110,11 @@ final class ControlVoice {
 
     generation += 1
     let gen = generation
-    text = ""; self.onPartial = onPartial
+    self.onPartial = onPartial; self.onDeaf = onDeaf
+    turn = ControlTurn(done: { [weak self] t in self?.cancel(); onTurn(t) }, quiet: { [weak self] in self?.cancel(); onDeaf(.quiet) })
     self.engine = engine; request = req; self.feeder = feeder
-    task = Self.makeTask(recognizer, req) { [weak self] t, final in
-      Task { @MainActor in self?.heard(gen, t, final) }
+    task = Self.makeTask(recognizer, req) { [weak self] t, final, deaf in
+      Task { @MainActor in self?.heard(gen, t, final, deaf) }
     }
     // The microphone or its format changed (headphones, another device): carry on with the new format.
     observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
@@ -89,40 +122,16 @@ final class ControlVoice {
     }
   }
 
-  /// Stops listening and returns the final text, waiting up to about 1.5 s for the recognizer to settle.
-  func stop() async throws -> String {
-    guard engine != nil else { return text }
-    let gen = generation
-    halt()
-    request?.endAudio()
-    await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-      waiter = c
-      Task { @MainActor in
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
-        if self.generation == gen { self.release() }
-      }
-    }
-    let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    teardown()
-    return result
-  }
-
-  /// Drops everything heard so far.
-  func cancel() {
-    halt()
-    teardown()
-    text = ""
-  }
+  /// Stops listening and drops what was heard.
+  func cancel() { halt(); teardown() }
 
   // MARK: inside
 
-  private func heard(_ gen: Int, _ t: String?, _ final: Bool) {
+  private func heard(_ gen: Int, _ t: String?, _ final: Bool, _ deaf: ControlDeaf?) {
     guard gen == generation else { return }
-    if let t { text = t; onPartial?(t) }
-    if final { release() }
+    if let t { onPartial?(t); turn?.heard(t) }
+    if let deaf, deaf != .quiet { let f = onDeaf; cancel(); f?(deaf) } else if final { turn?.finish() }
   }
-
-  private func release() { let w = waiter; waiter = nil; w?.resume() }
 
   private func halt() {
     if let o = observer { NotificationCenter.default.removeObserver(o); observer = nil }
@@ -133,8 +142,8 @@ final class ControlVoice {
   private func teardown() {
     generation += 1                             // late results from the old task are ignored
     task?.cancel(); task = nil
-    request = nil; engine = nil; feeder = nil; onPartial = nil
-    release()
+    turn?.end(); turn = nil
+    request = nil; engine = nil; feeder = nil; onPartial = nil; onDeaf = nil
   }
 
   private func reconfigure(_ gen: Int) {
@@ -152,14 +161,21 @@ final class ControlVoice {
     engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: f) { buf, _ in feeder.feed(buf) }
   }
   private nonisolated static func makeTask(_ r: SFSpeechRecognizer, _ req: SFSpeechAudioBufferRecognitionRequest,
-                                           _ out: @escaping @Sendable (String?, Bool) -> Void) -> SFSpeechRecognitionTask {
+                                           _ out: @escaping @Sendable (String?, Bool, ControlDeaf?) -> Void) -> SFSpeechRecognitionTask {
     r.recognitionTask(with: req) { result, error in
-      if let result { out(result.bestTranscription.formattedString, result.isFinal) }
-      else if error != nil { out(nil, true) }
+      if let result { out(result.bestTranscription.formattedString, result.isFinal, nil) }
+      else if let error { out(nil, true, why(error as NSError)) }
     }
   }
 
-  // MARK: permission, asked the first time the person holds the microphone button
+  /// Apple's recognizer works only while Siri or Dictation is on, even offline. With both off it accepts the sound and then answers with error 201.
+  nonisolated static func why(_ e: NSError) -> ControlDeaf {
+    if e.code == 201 || e.localizedDescription.localizedCaseInsensitiveContains("dictation") { return .dictationOff }
+    if e.domain == "kAFAssistantErrorDomain", e.code == 1110 { return .quiet }   // no speech detected
+    return .failed(e.localizedDescription)
+  }
+
+  // MARK: permission, asked the first time the person opens Control
 
   static func allowed() async -> Bool {
     switch AVCaptureDevice.authorizationStatus(for: .audio) {

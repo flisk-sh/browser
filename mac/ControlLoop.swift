@@ -122,7 +122,7 @@ actor ControlLoop {
         if !opensApp(action) && !appMayChange {
           // The page may have moved on, or the person switched tabs, while the model thought: never act on a page the model did not see.
           let moved = fresh.bundleID != seen.bundleID
-            || (firstInBatch && idOf(action) == nil && !same(seen.elements.first { $0.focused }, fresh.elements.first { $0.focused }) )
+            || (firstInBatch && usesFocus(action) && !sameFocus(seen, fresh))
           if moved {
             st.history.append(ControlStep(action: action, result: "The screen changed, so I did not do this."))
             st.cur = fresh; return .more(fresh)
@@ -263,6 +263,20 @@ private func sameTarget(_ action: ControlAction, _ old: ControlScreen, _ new: Co
   default:
     return true
   }
+}
+
+/// Goes to whatever has the focus, so it must still be the same thing. A scroll does not.
+private func usesFocus(_ a: ControlAction) -> Bool {
+  switch a {
+  case .press, .type(_, nil): return true
+  default: return false
+  }
+}
+
+/// Nothing focused before and after is no change either.
+private func sameFocus(_ a: ControlScreen, _ b: ControlScreen) -> Bool {
+  let x = a.elements.first { $0.focused }, y = b.elements.first { $0.focused }
+  return (x == nil && y == nil) || same(x, y)
 }
 
 private func opensApp(_ a: ControlAction) -> Bool {

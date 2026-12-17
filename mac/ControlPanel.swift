@@ -14,7 +14,7 @@ enum ControlAI: String, CaseIterable {
     static let claudeModel = "claude-haiku-5-5"
 
     static var chosen: ControlAI {
-        get { ControlAI(rawValue: UserDefaults.standard.string(forKey: aiKey) ?? "") ?? .off }
+        get { ControlAI(rawValue: UserDefaults.standard.string(forKey: aiKey) ?? "") ?? .flisk }   // works for everyone, no key
         set { UserDefaults.standard.set(newValue.rawValue, forKey: aiKey) }
     }
     var title: String { L("control.ai_\(rawValue)") }
@@ -41,10 +41,10 @@ enum ControlAI: String, CaseIterable {
     }
     var config: ControlModelConfig? {
         let s = secret
-        guard self != .off, !s.isEmpty else { return nil }
+        guard self == .flisk || !s.isEmpty else { return nil }
         switch self {
         case .off: return nil
-        case .flisk: return ControlModelConfig(baseURL: ControlModelConfig.fliskBaseURL, model: ControlModelConfig.fliskModel, key: s)
+        case .flisk: return ControlModelConfig(baseURL: s.isEmpty ? ControlModelConfig.fliskGuestURL : ControlModelConfig.fliskBaseURL, model: ControlModelConfig.fliskModel, key: s)
         case .claude: return ControlModelConfig(baseURL: URL(string: "https://api.anthropic.com")!, model: ControlAI.claudeModel, key: s)
         case .ollama:   // always this Mac; BROWSER_CONTROL_OLLAMA_PORT is for tests and for an Ollama on another port
             let port = Int(ProcessInfo.processInfo.environment["BROWSER_CONTROL_OLLAMA_PORT"] ?? "") ?? 11434
@@ -59,12 +59,11 @@ struct ControlNoAI: ControlPlanner {
     func next(request: String, screen: ControlScreen, history: [ControlStep]) async throws -> [ControlAction] { throw ControlError(why) }
 }
 
-// MARK: microphone button: hold it and talk, or click once to start and once to stop
+// MARK: microphone button: one click to listen, one to stop
 
 final class ControlMic: Surface {
-    var onDown: (() -> Void)?, onUp: (() -> Void)?
+    var onPress: (() -> Void)?
     private let icon = NSImageView()
-    private var downAt = Date.distantPast
     private(set) var live = false
     override init() {
         super.init()
@@ -86,11 +85,9 @@ final class ControlMic: Surface {
         icon.image = sym(on ? "waveform" : "mic.fill", 15, .semibold); icon.contentTintColor = .white
     }
     override func mouseDown(with e: NSEvent) {
-        if live { onUp?(); downAt = .distantPast; return }
-        downAt = Date(); onDown?()
+        onPress?()
     }
-    override func mouseUp(with e: NSEvent) { if live, Date().timeIntervalSince(downAt) > 0.35, downAt != .distantPast { onUp?() } }
-    override func accessibilityPerformPress() -> Bool { if live { onUp?() } else { onDown?() }; return true }
+    override func accessibilityPerformPress() -> Bool { onPress?(); return true }
 }
 
 // MARK: panel
@@ -110,17 +107,23 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     let no = HoverButton(frame: .zero)
     private let stop = HoverButton(symbol: "stop.fill", key: "control.stop", size: 12, box: 28)
     private let log = NSStackView(), askRow = NSStackView()
-    private lazy var voice = ControlVoice(locale: ControlPanel.voiceLocale)
+    private lazy var ear: ControlHearing = ControlPanel.testEar ?? ControlVoice(locale: ControlPanel.voiceLocale)
+    let fix = pill(L("control.open_settings"), height: 28, size: 13, radius: 8)
+    private var fixURL: URL?, windowWatch: [NSObjectProtocol] = []
+    /// The person wants to talk: listen again after each request, until they stop it.
+    private(set) var handsFree = false
     private var task: Task<Void, Never>?
     private var answer: ((Bool) -> Void)?
     private var keys: Any?, focusWatch: NSKeyValueObservation?, hadFocus = false
     private var planned = false   // this request went to an AI
-    private var talkKeyDown = false, startingVoice = false, wantsVoice = false
+    private var askingMac = false
     private(set) var lines: [String] = []
     var isRunning: Bool { task != nil }
     var isAsking: Bool { answer != nil }
     /// Self-test only: a planner in place of the person's AI.
     static var testPlanner: ControlPlanner?
+    /// Self-test only: hears what the test says, never the microphone.
+    static var testEar: ControlHearing?
 
     private static var voiceLocale: Locale {
         let l = Locale.current
@@ -165,12 +168,13 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         field.translatesAutoresizingMaskIntoConstraints = false
         let box = Surface(); box.fill = Theme.fieldBG; box.stroke = Theme.cardBorder; box.radius = 10
         box.addSubview(field)
-        stop.onClick = { [weak self] in self?.cancel() }; stop.isHidden = true
+        stop.onClick = { [weak self] in self?.stopAll() }; stop.isHidden = true
         let row = NSStackView(views: [mic, box, stop]); row.spacing = 8
-        mic.onDown = { [weak self] in self?.startVoice() }
-        mic.onUp = { [weak self] in self?.endVoice() }
+        mic.onPress = { [weak self] in self?.micPressed() }
+        fix.isHidden = true
+        fix.onClick = { [weak self] in if let u = self?.fixURL { NSWorkspace.shared.open(u) } }
 
-        let all = NSStackView(views: [head, log, askRow, row]); all.orientation = .vertical; all.alignment = .leading; all.spacing = 10
+        let all = NSStackView(views: [head, log, fix, askRow, row]); all.orientation = .vertical; all.alignment = .leading; all.spacing = 10
         all.translatesAutoresizingMaskIntoConstraints = false
         addSubview(all)
         NSLayoutConstraint.activate([
@@ -187,13 +191,17 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         watchKeys()
     }
     required init?(coder: NSCoder) { fatalError() }
-    deinit { if let k = keys { NSEvent.removeMonitor(k) } }
+    deinit { if let k = keys { NSEvent.removeMonitor(k) }; windowWatch.forEach(NotificationCenter.default.removeObserver) }
     override var mouseDownCanMoveWindow: Bool { false }
 
     /// Once per window, over the page card. It is not inside the card, because a tab switch empties that.
     func install(in root: NSView, over card: NSView) {
         root.addSubview(self)
         focusWatch = root.window?.observe(\.firstResponder, options: [.new]) { [weak self] w, _ in self?.keepFocus(w.firstResponder) }
+        // The microphone is on only while this window is the one in use. Coming back, for example from System Settings, listens again.
+        let nc = NotificationCenter.default
+        windowWatch = [nc.addObserver(forName: NSWindow.didResignKeyNotification, object: root.window, queue: .main) { [weak self] _ in self?.mute() },
+                       nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: root.window, queue: .main) { [weak self] _ in self?.listen() }]
         let w = widthAnchor.constraint(equalToConstant: 420); w.priority = .defaultHigh
         NSLayoutConstraint.activate([w, centerXAnchor.constraint(equalTo: card.centerXAnchor), bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
                                      widthAnchor.constraint(lessThanOrEqualTo: card.widthAnchor, constant: -24)])
@@ -211,14 +219,16 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
 
     // MARK: show and hide
 
-    func toggle() { if isHidden { show() } else { hide() } }
+    func toggle() { if isHidden { open() } else { hide() } }
+    /// Shows the panel and listens.
+    func open() { show(); handsFree = true; listen() }
     func show() {
         isHidden = false
         app?.toolbar.control.contentTintColor = Theme.ok
         window?.makeFirstResponder(field)
     }
     func hide() {
-        cancel(); voice.cancel(); mic.set(live: false); wantsVoice = false
+        handsFree = false; mute(); cancel(); fix.isHidden = true
         isHidden = true
         app?.toolbar.control.contentTintColor = Theme.text2
         if let a = app, a.tabs.indices.contains(a.cur) { window?.makeFirstResponder(a.tab.web) }
@@ -241,7 +251,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     func run(_ words: String) {
         let heard = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !heard.isEmpty, let app = app else { return }
-        cancel()
+        mute(); cancel(); fix.isHidden = true
         log.arrangedSubviews.forEach { log.removeArrangedSubview($0); $0.removeFromSuperview() }; lines = []; planned = false
         add("\u{201C}" + heard + "\u{201D}", Theme.text2)
         let page = ControlPage(app: app)
@@ -262,7 +272,10 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     private func ended() {
         task = nil; stop.isHidden = true; askRow.isHidden = true
         if !isHidden { window?.makeFirstResponder(field) }
+        DispatchQueue.main.async { [weak self] in self?.listen() }
     }
+    /// Escape and the stop button: the work stops and the microphone goes off.
+    private func stopAll() { handsFree = false; mute(); cancel() }
     func cancel() {
         guard task != nil else { return }
         let open = answer; answer = nil
@@ -293,63 +306,85 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
                 question.stringValue = q; askRow.isHidden = false
                 window?.makeFirstResponder(no)   // Return must not say yes by accident
                 NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: q, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+                listen()
             }
         }
     }
     private func reply(_ ok: Bool) {
         guard let a = answer else { return }
-        answer = nil; askRow.isHidden = true; a(ok)
+        mute(); answer = nil; askRow.isHidden = true; a(ok)
     }
 
     // MARK: voice
 
-    private func startVoice() {
-        guard !startingVoice, !mic.live else { return }
-        cancel(); wantsVoice = true
-        guard ControlVoice.asked else {
-            // the first press only asks macOS for the microphone; the system questions take the focus, so nothing is recorded
-            startingVoice = true
+    private func micPressed() {
+        if mic.live {   // done talking: use what was said so far
+            let t = field.stringValue
+            handsFree = false; mute(); field.stringValue = ""
+            if !t.isEmpty { turn(t) }
+        } else if !isRunning || isAsking { handsFree = true; field.stringValue = ""; listen() }
+    }
+    private func listen() {
+        guard handsFree, !isHidden, !mic.live, !askingMac, !isRunning || isAsking, field.stringValue.isEmpty else { return }
+        if ControlPanel.testEar == nil, !ControlVoice.asked {   // the first time, macOS asks the person
+            askingMac = true
             Task { @MainActor in
                 let ok = await ControlVoice.allowed()
-                startingVoice = false; wantsVoice = false
-                add(L(ok ? "control.mic_ready" : "control.mic_off"), ok ? Theme.ok : Theme.bad)
+                askingMac = false
+                if ok { listen() } else { micOff(L("control.mic_off")) }
             }
             return
         }
         do {
-            try voice.start { [weak self] t in self?.field.stringValue = t }
-            mic.set(live: true); field.stringValue = ""; field.placeholderString = L("control.listening")
-        } catch { wantsVoice = false; add((error as? ControlError)?.message ?? L("control.mic_off"), Theme.bad) }
+            try ear.start(onPartial: { [weak self] t in self?.field.stringValue = t },
+                          onTurn: { [weak self] t in guard let s = self else { return }; s.mute(); s.field.stringValue = ""; s.turn(t) },
+                          onDeaf: { [weak self] d in self?.deaf(d) })
+        } catch { return micOff((error as? ControlError)?.message ?? L("control.mic_off")) }
+        mic.set(live: true); field.placeholderString = L("control.listening"); fix.isHidden = true
+        quietPages(true)
     }
-    private func endVoice() {
-        guard mic.live, wantsVoice else { return }
-        wantsVoice = false
-        mic.set(live: false); field.placeholderString = L("control.placeholder")
-        Task { @MainActor in
-            let t = (try? await voice.stop()) ?? ""
-            field.stringValue = ""
-            if t.isEmpty { add(L("control.heard_nothing"), Theme.text2) } else { run(t) }
+    private func mute() {
+        guard mic.live else { return }
+        ear.cancel(); mic.set(live: false); field.placeholderString = L("control.placeholder")
+        quietPages(false)
+    }
+    /// A page must not be able to speak to Control, or answer its questions: sound in pages pauses while it listens.
+    private func quietPages(_ on: Bool) { app?.tabs.forEach { $0.webIfLoaded?.setAllMediaPlaybackSuspended(on) } }
+
+    /// The person said something and paused.
+    private func turn(_ t: String) {
+        let w = t.lowercased().trimmingCharacters(in: CharacterSet.letters.inverted)
+        if isAsking {
+            if ["yes", "yes please", "yes do it", "do it"].contains(w) { reply(true) }
+            else if ["no", "no thanks", "stop", "cancel", "don't"].contains(w) { reply(false) }
+            else { listen() }   // anything else is not an answer
+        } else if ["stop", "stop listening", "never mind"].contains(w) { handsFree = false; add(L("control.paused"), Theme.text2) }
+        else { run(t) }
+    }
+    private func deaf(_ d: ControlDeaf) {
+        mute(); field.stringValue = ""
+        switch d {
+        case .quiet: handsFree = false; add(L("control.paused"), Theme.text2)
+        case .dictationOff: add(L("control.dictation_off"), Theme.bad); offer("com.apple.Keyboard-Settings.extension?Dictation")   // handsFree stays on: it tries again when they come back
+        case .failed(let why): handsFree = false; add(L("control.voice_failed", ["why": why]), Theme.bad)
         }
     }
+    private func micOff(_ why: String) { add(why, Theme.bad); offer("com.apple.settings.PrivacySecurity.extension?Privacy_Microphone") }
+    private func offer(_ pane: String) { fixURL = URL(string: "x-apple.systempreferences:" + pane); fix.isHidden = false }
+    /// Typing takes over from talking.
+    func controlTextDidChange(_ n: Notification) { handsFree = false; mute() }
 
-    // MARK: keys: hold Control+Option+Space to talk, tap it to type, Escape stops
+    // MARK: keys: Control+Option+Space starts and stops listening, Escape stops everything
 
     private func watchKeys() {
-        keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] e in
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self = self, let w = self.window, e.window === w || (e.window == nil && w.isKeyWindow) else { return e }
             let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
-            if e.type == .keyDown, e.keyCode == 49, mods == [.control, .option] {
-                if !self.talkKeyDown {
-                    self.talkKeyDown = true; self.show()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { if self.talkKeyDown { self.startVoice() } }
-                }
+            if e.keyCode == 49, mods == [.control, .option] {
+                if !e.isARepeat { if self.isHidden { self.open() } else { self.micPressed() } }
                 return nil
             }
-            if self.talkKeyDown, (e.type == .keyUp && e.keyCode == 49) || (e.type == .flagsChanged && mods != [.control, .option]) {
-                self.talkKeyDown = false; self.endVoice()
-                return e.type == .keyUp ? nil : e
-            }
-            if e.type == .keyDown, e.keyCode == 53, self.isRunning { self.cancel(); return nil }
+            if e.keyCode == 53, self.isRunning { self.stopAll(); return nil }
             return e
         }
     }
@@ -381,13 +416,13 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         alert.messageText = a.title; alert.informativeText = L("control.setup_\(a.rawValue)")
         alert.addButton(withTitle: L("control.use")); alert.addButton(withTitle: L("dlg.cancel"))
         let f = a == .ollama ? NSTextField(string: a.secret) : NSSecureTextField(string: "")
-        f.placeholderString = a == .ollama ? L("control.ollama_hint") : L(a.secret.isEmpty ? "control.key_hint" : "control.key_saved")
+        f.placeholderString = a == .ollama ? L("control.ollama_hint") : L(!a.secret.isEmpty ? "control.key_saved" : a == .flisk ? "control.key_optional" : "control.key_hint")
         f.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
         alert.accessoryView = f; alert.window.initialFirstResponder = f
         alert.beginSheetModal(for: w) { [weak self] r in
             guard r == .alertFirstButtonReturn else { return }
             if !f.stringValue.isEmpty, !a.save(f.stringValue) { self?.add(L("control.key_failed"), Theme.bad); return }
-            guard !a.secret.isEmpty else { self?.add(L("control.key_missing"), Theme.bad); return }
+            guard a.config != nil else { self?.add(L("control.key_missing"), Theme.bad); return }
             ControlAI.chosen = a
             self?.add(L("control.ai_on", ["name": a.title]), Theme.ok)
         }
