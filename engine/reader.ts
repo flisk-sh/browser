@@ -72,13 +72,16 @@ export async function readPage(base: URL, opts: { rewriteLinks: boolean; guard?:
     up = await fetch(p.url, { ...init, headers: { ...init.headers, ...p.headers }, tls: p.tls, redirect: "manual" } as RequestInit)
     const loc = up.status >= 300 && up.status < 400 ? up.headers.get("location") : null
     if (!loc) break
-    if (hop >= MAX_REDIRECTS) throw new TooManyRedirects()
     await up.body?.cancel().catch(() => {})
+    if (hop >= MAX_REDIRECTS) throw new TooManyRedirects()
     u = new URL(loc, u)
     if (!/^https?:$/.test(u.protocol)) throw new Error("redirect to a non-http(s) URL refused")
   }
   const ct = up.headers.get("content-type") ?? ""
-  if (!ct.includes("html")) throw new Error("Not an HTML page (" + (ct || "unknown type") + ")")
+  if (!ct.includes("html")) {
+    await up.body?.cancel().catch(() => {})
+    throw new Error("Not an HTML page (" + (ct || "unknown type") + ")")
+  }
   const finalUrl = u
   const { bytes, truncated } = await capped(up.body)
   const html = decodeHtml(await bytes.arrayBuffer(), ct)
