@@ -25,6 +25,14 @@ private final class FakeEar: ControlHearing {
     nonisolated func fail(_ d: ControlDeaf) { MainActor.assumeIsolated { deaf?(d) } }
 }
 
+/// Answers in place of Flisk and keeps how many seconds of sound it was given.
+private actor ControlTestBox {
+    private let says: @Sendable (Int) throws -> String
+    private(set) var sizes: [Double] = []
+    init(_ s: @escaping @Sendable (Int) throws -> String) { says = s }
+    func ask(_ d: Data) throws -> String { sizes.append(Double(d.count - 44) / 32_000); return try says(sizes.count) }
+}
+
 extension SelfTest {
     private static let ear = FakeEar()
     private static let controlPage = """
@@ -229,18 +237,23 @@ extension SelfTest {
                 }
             }
         }
-        register("control-says-dictation-is-off") { app, done in
+        register("control-says-why-it-cannot-hear") { app, done in
             withControl(app, done) { p in
-                ear.fail(ControlVoice.why(NSError(domain: "kLSRErrorDomain", code: 201, userInfo: [NSLocalizedDescriptionKey: "Siri and Dictation are disabled"])))
-                guard p.lines.last == L("control.dictation_off"), !p.mic.live, !p.fix.isHidden else { return done(.fail("\(p.lines.last ?? "nothing"), mic \(p.mic.live), button hidden \(p.fix.isHidden)")) }
-                NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: app.window)   // back from System Settings
-                done(ear.isOn && p.fix.isHidden ? .pass("said so, offered Settings, listened again on return") : .fail("did not listen again"))
+                ear.fail(.limit); let a = p.lines.last, offA = !p.mic.live
+                p.hide(); p.open(); ear.fail(.failed("No space left")); let b = p.lines.last
+                done(a == L("control.voice_limit") && offA && b?.contains("No space left") == true && !p.mic.live ? .pass("the daily limit and other reasons are said") : .fail("\(a ?? "nil") / \(b ?? "nil")"))
             }
         }
-        register("control-never-hides-why-it-cannot-hear") { _, done in
-            let other = ControlVoice.why(NSError(domain: "x", code: 7, userInfo: [NSLocalizedDescriptionKey: "No space left"]))
-            let none = ControlVoice.why(NSError(domain: "kAFAssistantErrorDomain", code: 1110))
-            done(other == .failed("No space left") && none == .quiet ? .pass("the reason is kept") : .fail("\(other) \(none)"))
+        register("control-private-window-never-listens") { _, done in
+            let w = PrivateWindowController.openNew(url: nil), a = w.app
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                let n = ear.starts
+                a.control.open(); _ = a.control.mic.accessibilityPerformPress()
+                let ok = ear.starts == n && !a.control.mic.live && a.control.lines == [L("control.private_mic")]
+                let l = a.control.lines
+                a.window.close()
+                done(ok ? .pass("the microphone stayed off, and it says why") : .fail("starts \(ear.starts - n), \(l)"))
+            }
         }
         register("control-microphone-goes-off") { app, done in
             withControl(app, done) { p in
@@ -258,15 +271,32 @@ extension SelfTest {
         }
         register("control-knows-when-you-are-done") { _, done in
             Task { @MainActor in
-                var got: [String] = [], quiet = 0
-                let a = ControlTurn(pause: 0.3, patience: 5, done: { got.append($0) }, quiet: { quiet += 1 })
-                let b = ControlTurn(pause: 0.3, patience: 0.4, done: { got.append("b:" + $0) }, quiet: { quiet += 1 })
-                a.heard("click"); try? await Task.sleep(nanoseconds: 200_000_000)
-                a.heard("click sort"); if !got.isEmpty { got.append("too early") }
-                try? await Task.sleep(nanoseconds: 800_000_000)
-                _ = (a, b)
-                let fast = controlIsWhole("Scroll down.") && !controlIsWhole("click send")
-                done(got == ["click sort"] && quiet == 1 && fast ? .pass("one request after the pause, silence noticed") : .fail("\(got), quiet \(quiet)"))
+                func sound(_ s: Double, _ loud: Double) -> [Int16] { (0..<Int(s * 16_000)).map { Int16(sin(Double($0) / 6) * loud) + Int16($0 % 7) } }
+                /// Plays the pieces and returns what came out. `says` answers the n-th piece sent.
+                @MainActor func play(_ pieces: [[Int16]], _ says: @escaping @Sendable (Int) throws -> String) async -> (out: [String], sizes: [Double]) {
+                    let box = ControlTestBox(says)
+                    var out: [String] = []
+                    let h = ControlHearer(ask: { try await box.ask($0) }, onPartial: { out.append("~" + $0) }, onTurn: { out.append($0) }, onDeaf: { out.append("deaf \($0)") })
+                    for p in pieces { for i in stride(from: 0, to: p.count, by: 1600) { h.take(Array(p[i..<min(i + 1600, p.count)])); try? await Task.sleep(nanoseconds: 2_000_000) } }
+                    h.end()
+                    return (out, await box.sizes)
+                }
+                let quiet = sound(1.5, 0), talk = sound(0.8, 4000), gap = sound(0.5, 0)
+                var bad: [String] = []
+                func check(_ name: String, _ got: [String], _ want: [String]) { if got != want { bad.append("\(name): \(got)") } }
+                let a = await play([quiet, talk, quiet]) { _ in "Scroll down." }
+                check("one command", a.out, ["~Scroll down.", "Scroll down."])
+                if a.sizes.count != 1 || a.sizes[0] > 1.7 { bad.append("sent \(a.sizes) s") }
+                await check("a pause inside a request", play([quiet, talk, gap, talk, quiet]) { $0 == 1 ? "click" : "click sort" }.out, ["~click", "~click sort", "click sort"])
+                let long = await play([quiet, sound(3, 4000), quiet]) { ["open", "open git", "open github"][min($0, 3) - 1] }
+                if long.out.first != "~open" || long.out.last != "open github" || long.out.count < 4 { bad.append("no live words: \(long.out)") }
+                let none = await play([sound(21, 0), quiet]) { _ in "x" }
+                check("silence", none.out, ["deaf quiet"]); if !none.sizes.isEmpty { bad.append("silence was sent") }
+                let click = await play([quiet, sound(0.07, 9000), quiet]) { _ in "x" }; if !click.sizes.isEmpty { bad.append("a click was sent") }
+                await check("noise, then words", play([quiet, talk, quiet, talk, quiet]) { $0 == 1 ? "" : "Go back." }.out, ["~Go back.", "Go back."])
+                await check("limit", play([quiet, talk, quiet]) { _ in throw ControlDeaf.limit }.out, ["deaf limit"])
+                await check("dead microphone", play([[Int16](repeating: 0, count: 64_000)]) { _ in "x" }.out, ["deaf failed(\"\(L("control.no_sound"))\")"])
+                done(bad.isEmpty ? .pass("live words, pauses, silence, clicks, noise, limit, dead microphone") : .fail(bad.joined(separator: "; ")))
             }
         }
         register("control-pauses-page-sound-while-listening") { app, done in
