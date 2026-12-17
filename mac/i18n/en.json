@@ -622,6 +622,7 @@
  "annotate.choose": "Choose an agent first, then annotate again",
  "annotate.other_tab": "Annotate belongs to another tab. Switch back to it",
  "menu.annotate": "Annotate page",
+ "annotate.code_missing": "Flisk Code did not open. The prompt is copied: update or install Flisk Code, then paste it",
  "annotate.copied": "Copied. Paste it into the agent when it has started",
  "cmd.agent": "New agent",
  "cmd.agent_sub": "Start a coding agent in the terminal",

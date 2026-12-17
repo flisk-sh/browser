@@ -219,6 +219,10 @@ How it works: `engine/term.ts` (Bun, native pty via `Bun.spawn` `terminal`) runs
 
 **Debug hook.** `open --env BROWSER_DEMO=<state> mac/build/browser.app` opens a UI state at launch for screenshots: `palette`, `plus`, `tip`, `toast`, `terminal`, `layouts`, `sidechat`, `tools`, `pins`, `ports`, `connections`, `resources`, `updates`, `awake`, `device`, `simulator`, `language`, `welcome`. Popovers close when the app loses focus, so capture them within a few seconds of launch. Demo launches never write the saved layout or session. The terminal swaps the shell prompt for a plain one (zsh only) because powerline glyphs need a patched font that is not shipped.
 
+#### Fix in Flisk Code
+
+Select text on a page and a small box offers **Fix in Flisk Code**, **Ask agent to fix** and **Copy**. The Annotate bar has the Fix in Flisk Code button too. It opens `flisk-code://new?q=...` with the page address (no query or fragment), the highlighted text, the text around it, the element and the page title. Page text is quoted and labelled as data, and Flisk Code only puts it in the message box, so you read it and send it. The box does not appear in text fields. Without a Flisk Code that opens these links, the prompt is copied instead.
+
 #### Control: say it or type it
 
 Press the sound wave button in the toolbar, or hold `Control+Option+Space` and talk. It works on the page you have open, with no extension, no second app and no Accessibility permission.

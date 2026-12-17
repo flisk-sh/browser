@@ -111,6 +111,7 @@ final class AgentControl {
             u.addUserScript(MobileShim.script())
             u.addUserScript(Passkeys.script())
             u.addUserScript(Autofill.script())
+            u.addUserScript(FixInCode.userScript())
             // anything an agent planted in an open page (a listener on a password field) goes with the page
             DispatchQueue.main.async { app.tabs.forEach { $0.webIfLoaded?.reload() } }
         }

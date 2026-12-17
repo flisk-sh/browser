@@ -2,7 +2,8 @@ import Cocoa
 import WebKit
 
 // Annotate: a bar on the open page. Click an element, see its text and background colour and the contrast between them,
-// type what is wrong, and "Ask agent to fix" puts a ready line into the agent's terminal.
+// type what is wrong, and "Ask agent to fix" puts a ready line into the agent's terminal. "Fix in Flisk Code" opens
+// Flisk Code with the same facts (FixInCode.swift, which also owns the box that follows a text selection).
 // The bar runs in its own content world, so the page cannot see it or call its message handler. Everything the page can
 // influence (text, class names, colours) is data: the line typed into the agent is cleaned, cut short, labelled as copied
 // from the page, and never ends with Return. The person reads it and presses Return.
@@ -38,11 +39,11 @@ enum Annotate {
         return String(String(kept).split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ").prefix(max))
     }
 
-    private static func colour(_ v: Any?) -> String? {
+    static func colour(_ v: Any?) -> String? {
         guard let s = v as? String, s.range(of: #"^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$"#, options: .regularExpression) != nil else { return nil }
         return s
     }
-    private static func ratio(_ v: Any?) -> String? {
+    static func ratio(_ v: Any?) -> String? {
         guard let n = v as? NSNumber, n.doubleValue.isFinite, n.doubleValue >= 1, n.doubleValue <= 21 else { return nil }
         return String(format: "%.2f", n.doubleValue)
     }
@@ -66,10 +67,23 @@ enum Annotate {
         return parts.joined(separator: " ")
     }
 
+    static let selectorJS = #"""
+    function selOf(el) {
+      var p = [];
+      for (var n = el; n && n.nodeType === 1 && p.length < 3; n = n.parentElement) {
+        var t = n.tagName.toLowerCase();
+        if (n.id) t += '#' + n.id; else if (n.classList && n.classList.length) t += '.' + Array.prototype.slice.call(n.classList, 0, 2).join('.');
+        p.unshift(t); if (n.id) break;
+      }
+      return p.join(' > ');
+    }
+    """#
+
     /// Runs once per toggle in the annotate world: starts the bar, or removes it when it is already there.
     static let script = #"""
     (function () {
       if (window.__fliskAnnotate) { window.__fliskAnnotate.off(); return 'off'; }
+      if (window.__fliskSelection) window.__fliskSelection.hide();
       function h(tag, css, txt) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (txt != null) e.textContent = txt; return e; }
       var FONT = '13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
       var host = h('div', 'all:initial;position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;pointer-events:none');
@@ -90,8 +104,9 @@ enum Annotate {
       var note = h('input', 'flex:1;min-width:0;box-sizing:border-box;background:#2c2c2e;color:#f5f5f7;caret-color:#f5f5f7;border:1px solid #636366;border-radius:8px;padding:6px 10px;font:' + FONT + ';outline:none');
       note.placeholder = 'What is wrong? (optional)'; note.type = 'text';
       function btn(label, primary) { var b = h('button', 'font:' + FONT + ';font-weight:600;border:0;border-radius:8px;padding:6px 12px;cursor:pointer;color:#fff;background:' + (primary ? '#0a84ff' : '#48484a'), label); b.type = 'button'; return b; }
-      var ask = btn('Ask agent to fix', true), again = btn('Pick again', false), close = btn('Close', false);
-      ask.disabled = true; ask.style.opacity = '.45'; row.append(note, ask, again, close);
+      var code = btn('Fix in Flisk Code', true), ask = btn('Ask agent to fix', false), again = btn('Pick again', false), close = btn('Close', false);
+      function enable(on) { [code, ask].forEach(function (b) { b.disabled = !on; b.style.opacity = on ? '1' : '.45'; }); }
+      enable(false); row.append(note, code, ask, again, close);
       bar.append(status, colours, row);
       root.append(hl, bar);
 
@@ -109,15 +124,7 @@ enum Annotate {
       function over(top, b) { var a = top[3]; return [top[0] * a + b[0] * (1 - a), top[1] * a + b[1] * (1 - a), top[2] * a + b[2] * (1 - a), 1]; }
       function lum(c) { var v = c.slice(0, 3).map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
       function css(c) { return 'rgb(' + Math.round(c[0]) + ', ' + Math.round(c[1]) + ', ' + Math.round(c[2]) + ')'; }
-      function selOf(el) {
-        var p = [];
-        for (var n = el; n && n.nodeType === 1 && p.length < 3; n = n.parentElement) {
-          var t = n.tagName.toLowerCase();
-          if (n.id) t += '#' + n.id; else if (n.classList && n.classList.length) t += '.' + Array.prototype.slice.call(n.classList, 0, 2).join('.');
-          p.unshift(t); if (n.id) break;
-        }
-        return p.join(' > ');
-      }
+      \#(Annotate.selectorJS)
       function measure(el) {
         var layers = [], img = false;
         for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
@@ -145,7 +152,7 @@ enum Annotate {
       function select(el) {
         picking = false; cur = measure(el); box(el);
         status.textContent = cur.sel + (cur.text ? ' — "' + cur.text.slice(0, 60) + '"' : '');
-        ask.disabled = false; ask.style.opacity = '1';
+        enable(true);
         if (cur.unmeasured) {
           colours.style.display = 'flex'; sw1.style.background = sw2.style.background = 'transparent'; t1.textContent = 'Colour space not measured'; t2.textContent = '';
           badge.textContent = 'unknown'; badge.style.background = '#48484a'; return cur;
@@ -159,10 +166,10 @@ enum Annotate {
         if (bad && !note.value) note.value = 'Text is hard to read (contrast ' + cur.ratio.toFixed(2) + ':1, needs ' + cur.need + ':1). Change the text or background colour.';
         return cur;
       }
-      function send() {
-        var m = { note: note.value, sel: cur && cur.sel, text: cur && cur.text, color: cur && cur.color, bg: cur && cur.bg, ratio: cur && cur.ratio, need: cur && cur.need };
+      function send(action) {
+        var m = { action: action, title: document.title, around: cur && cur.text, note: note.value, sel: cur && cur.sel, text: cur && cur.text, color: cur && cur.color, bg: cur && cur.bg, ratio: cur && cur.ratio, need: cur && cur.need };
         window.webkit.messageHandlers.annotate.postMessage(m);
-        status.textContent = 'Sent to the agent. Press Return there to run it.';
+        status.textContent = action === 'code' ? 'Opening Flisk Code.' : 'Sent to the agent. Press Return there to run it.';
       }
       function swallow(e) { if (picking && e.target !== host) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); return true; } return false; }
       function onMove(e) { if (picking && e.target !== host && e.target.nodeType === 1) { box(e.target); status.textContent = selOf(e.target); } }
@@ -176,24 +183,38 @@ enum Annotate {
       }
       document.addEventListener('mousemove', onMove, true); document.addEventListener('click', onClick, true);
       document.addEventListener('keydown', onKey, true); swallowed.forEach(function (t) { document.addEventListener(t, swallow, true); });
-      ask.addEventListener('click', send); close.addEventListener('click', off);
-      again.addEventListener('click', function () { picking = true; cur = null; ask.disabled = true; ask.style.opacity = '.45'; hl.style.display = 'none'; colours.style.display = 'none'; status.textContent = 'Click an element on the page. Esc closes.'; });
+      ask.addEventListener('click', function () { send('agent'); }); close.addEventListener('click', off);
+      code.addEventListener('click', function (e) { if (e.isTrusted) send('code'); });
+      again.addEventListener('click', function () { picking = true; cur = null; enable(false); hl.style.display = 'none'; colours.style.display = 'none'; status.textContent = 'Click an element on the page. Esc closes.'; });
       document.documentElement.appendChild(host);
-      window.__fliskAnnotate = { off: off, select: select, ask: send, setNote: function (t) { note.value = t; } };
+      window.__fliskAnnotate = { off: off, select: select, ask: function () { send('agent'); }, code: function () { send('code'); }, setNote: function (t) { note.value = t; } };
       return 'on';
     })()
     """#
 }
 
-/// Receives "Ask agent to fix" from the bar. Registered in the annotate world only.
+/// Receives the clicks of the annotate bar and the selection box. Registered in the annotate world only.
 final class AnnotateHandler: NSObject, WKScriptMessageHandler {
     weak var app: App?
     init(app: App?) { self.app = app }
     /// Test hook: when set, the line is handed here instead of to the terminal.
     var sink: ((String) -> Void)?
+    /// Test hook: when set, the Flisk Code prompt is handed here instead of being opened.
+    var codeSink: ((String) -> Void)?
 
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
         guard m.frameInfo.isMainFrame, let body = m.body as? [String: Any] else { return }
+        switch body["action"] as? String {
+        case "code":
+            let prompt = FixInCode.prompt(url: m.webView?.url?.absoluteString, body)
+            if let s = codeSink { s(prompt) } else { app?.fixInCode(prompt) }
+            return
+        case "copy":
+            guard let text = body["text"] as? String else { return }
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+            return
+        default: break
+        }
         let line = Annotate.prompt(url: m.webView?.url?.absoluteString, body)
         if let s = sink { return s(line) }
         guard let a = app, a.tabs.indices.contains(a.cur) else { return }
@@ -205,6 +226,7 @@ final class AnnotateHandler: NSObject, WKScriptMessageHandler {
 extension App {
     func installAnnotate(in c: WKWebViewConfiguration) {
         c.userContentController.add(AnnotateHandler(app: self), contentWorld: Annotate.world, name: Annotate.handlerName)
+        c.userContentController.addUserScript(FixInCode.userScript())
     }
 
     /// Shows the bar on the open page, or hides it when it is already there. Web pages only.
