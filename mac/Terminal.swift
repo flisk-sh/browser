@@ -6,12 +6,6 @@ import WebKit
 // That web view has its own non-persistent data store, no tracker rules, a single script handler,
 // and refuses every navigation except its own local page, so no tab page can ever reach the shell.
 
-/// engine/ next to the repo, found from the real executable path (argv[0] can be a bare name or a relative path).
-func engineDir() -> URL {
-    let exe = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0]).resolvingSymlinksInPath()
-    return exe.deletingLastPathComponent().appendingPathComponent("../../../../../engine").standardized
-}
-
 final class TermWebView: WKWebView {
     weak var pane: TerminalPane?
     // Edit > Paste sends the clipboard to the shell directly, as keystrokes, rather than relying on the page's paste path.

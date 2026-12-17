@@ -11,6 +11,8 @@ mkdir -p build/browser.app/Contents/Resources
 [ -x ~/.bun/bin/bun ] && ~/.bun/bin/bun i18n/check.ts
 rm -rf build/browser.app/Contents/Resources/i18n; mkdir -p build/browser.app/Contents/Resources/i18n
 cp i18n/*.json build/browser.app/Contents/Resources/i18n/
+# the engine travels too, for a copy installed outside the checkout (see EngineDir.swift)
+sh ship-engine.sh build/browser.app/Contents/Resources
 [ -d Resources ] && cp -R Resources/. build/browser.app/Contents/Resources/ || true
 cat > build/browser.app/Contents/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>

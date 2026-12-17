@@ -132,7 +132,7 @@ Page tools need Agent Control, which is off by default. Turn it on in **Tools > 
 - writes `Info.plist` (version from `package.json`, build number from the git SHA, bundle id `si.flisk.browser`, URL schemes `flisk-browser`, `http` and `https`);
 - ad hoc code-signs the app with no entitlements. Signing with a Developer ID and the passkey entitlement is covered in [Passkeys and profiles](#passkeys-and-profiles-mac-app).
 
-The app finds `engine/` relative to its own executable path, so keep the build inside the checkout (`mac/build/` is what `build.sh` writes).
+A build left in `mac/build/` runs `engine/` from the checkout; a copy moved elsewhere, such as to `/Applications`, runs the one `build.sh` put in its Resources.
 
 | [![Discord](https://img.shields.io/badge/discord-join-5865F2?labelColor=black&logo=discord&logoColor=white&style=for-the-badge)](https://discord.gg/qMu5Xn8Kaq) | Join the Flisk Discord to ask a question, get help picking a task, or talk to other people running Flisk. |
 | :--- | :--- |
