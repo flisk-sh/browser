@@ -118,6 +118,8 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     private var keys: Any?, focusWatch: NSKeyValueObservation?, hadFocus = false
     private var planned = false   // this request went to an AI
     private var askingMac = false
+    private var page: ControlPage?   // of the last request: it knows which other app this conversation is in
+    private var ignored = 0          // things heard in the other app that were no request
     private var round = 0         // each request gets one: what an older one still reports is dropped
     private var talk: [ControlTalk] = []   // this conversation, forgotten when the panel closes
     private(set) var lines: [String] = []
@@ -189,7 +191,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         watchKeys()
     }
     required init?(coder: NSCoder) { fatalError() }
-    deinit { if let k = keys { NSEvent.removeMonitor(k) }; windowWatch.forEach(NotificationCenter.default.removeObserver) }
+    deinit { if let k = keys { NSEvent.removeMonitor(k) }; windowWatch.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) } }
     override var mouseDownCanMoveWindow: Bool { false }
 
     /// Once per window, over the page card. It is not inside the card, because a tab switch empties that.
@@ -198,8 +200,9 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         focusWatch = root.window?.observe(\.firstResponder, options: [.new]) { [weak self] w, _ in self?.keepFocus(w.firstResponder) }
         // The microphone is on only while this window is the one in use. Coming back, for example from System Settings, listens again.
         let nc = NotificationCenter.default
-        windowWatch = [nc.addObserver(forName: NSWindow.didResignKeyNotification, object: root.window, queue: .main) { [weak self] _ in self?.mute() },
-                       nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: root.window, queue: .main) { [weak self] _ in self?.listen() }]
+        windowWatch = [nc.addObserver(forName: NSWindow.didResignKeyNotification, object: root.window, queue: .main) { [weak self] _ in self?.leftWindow() },
+                       nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: root.window, queue: .main) { [weak self] _ in self?.listen() },
+                       NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in self?.leftWindow() }]
         let w = widthAnchor.constraint(equalToConstant: 420); w.priority = .defaultHigh
         NSLayoutConstraint.activate([w, centerXAnchor.constraint(equalTo: card.centerXAnchor), bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
                                      widthAnchor.constraint(lessThanOrEqualTo: card.widthAnchor, constant: -24)])
@@ -226,7 +229,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         window?.makeFirstResponder(field)
     }
     func hide() {
-        handsFree = false; mute(); cancel(); fix.isHidden = true; talk = []
+        handsFree = false; mute(); cancel(); fix.isHidden = true; talk = []; page = nil
         isHidden = true
         app?.toolbar.control.contentTintColor = Theme.text2
         if let a = app, a.tabs.indices.contains(a.cur) { window?.makeFirstResponder(a.tab.web) }
@@ -247,12 +250,13 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     // MARK: one request
 
     func run(_ words: String) {
-        let heard = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        let heard = controlTidy(words.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !heard.isEmpty, let app = app else { return }
         mute(); cancel(); fix.isHidden = true
         log.arrangedSubviews.forEach { log.removeArrangedSubview($0); $0.removeFromSuperview() }; lines = []; planned = false
         add("\u{201C}" + heard + "\u{201D}", Theme.text2)
-        let page = ControlPage(app: app)
+        let page = ControlPage(app: app, stay: page?.stay)
+        self.page = page
         round += 1; let mine = round
         let loop = ControlLoop(reader: page, runner: page, brain: planner(app), confirm: { [weak self] q in await self?.ask(q, mine) ?? false },
                                onEvent: { [weak self] e in DispatchQueue.main.async { if self?.round == mine { self?.show(e, page) } } })
@@ -306,6 +310,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
                 guard task != nil, round == mine else { return c.resume(returning: false) }
                 answer = { c.resume(returning: $0) }
                 question.stringValue = q; askRow.isHidden = false
+                if followed { NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil) }   // a question must be seen
                 window?.makeFirstResponder(no)   // Return must not say yes by accident
                 NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: q, .priority: NSAccessibilityPriorityLevel.high.rawValue])
                 listen()
@@ -319,6 +324,21 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
 
     // MARK: voice
 
+    /// The person asked for another app, and that app is in front: "open Chrome", then "open docs.new". Then it goes on listening.
+    static var inFront: () -> URL? = { NSWorkspace.shared.frontmostApplication?.bundleURL }
+    private var followed: Bool { page?.stay.map { $0.standardizedFileURL == ControlPanel.inFront()?.standardizedFileURL } ?? false }
+    /// In any other app, and in any other window, the microphone is off.
+    private func leftWindow() {
+        guard window?.isKeyWindow != true else { return }
+        guard page?.stay != nil else { return mute() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in   // the other app needs a moment to come to the front
+            guard let self = self, self.window?.isKeyWindow != true else { return }
+            if self.followed { self.listen() } else { self.mute() }
+        }
+    }
+    /// A film or a talk in the other app is not for Control: there it only takes what starts like a request.
+    private static let requests = #"^\W*(?:(?:please|now|and|then|ok|okay|так|а|і|тепер|теперь|и)\W+)*(?:open|go|new|search|find|look|show|play|close|stop|docs|відкр|знайд|перейд|покаж|пошук|нов|закр|стоп|зупин|проклад|додай|откр|найд|пока|добав)"#
+
     private func micPressed() {
         if mic.live {   // done talking: use what was said so far
             let t = field.stringValue
@@ -329,6 +349,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     private func listen() {
         // Nothing said or read in a private window is sent anywhere, and hearing needs Flisk.
         if handsFree, app?.isPrivate == true { handsFree = false; if lines.last != L("control.private_mic") { add(L("control.private_mic"), Theme.text2) }; return }
+        guard ControlPanel.testEar != nil || window?.isKeyWindow == true || followed else { return }
         guard handsFree, !isHidden, !mic.live, !askingMac, field.stringValue.isEmpty else { return }
         if ControlPanel.testEar == nil, !ControlVoice.asked {   // the first time, macOS asks the person
             askingMac = true
@@ -358,6 +379,12 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
 
     /// The person said something and paused. It always counts: as an answer, as stop, or as the next request, also while the last one is still at work.
     private func turn(_ t: String) {
+        if followed, window?.isKeyWindow != true, !isAsking, t.range(of: ControlPanel.requests, options: [.regularExpression, .caseInsensitive]) == nil {
+            ignored += 1
+            if ignored < 3 { return listen() }
+            handsFree = false; return add(L("control.paused"), Theme.text2)
+        }
+        ignored = 0
         let w = t.lowercased().split { !$0.isLetter && $0 != "'" }.joined(separator: " ")
         if isAsking, ControlPanel.yesWords.contains(w) { return reply(true) }
         if isAsking, ControlPanel.noWords.contains(w) || ControlPanel.stopWords.contains(w) { return reply(false) }

@@ -314,6 +314,34 @@ extension SelfTest {
                 }
             }
         }
+        register("control-goes-on-in-the-app-it-opened") { app, done in
+            withControl(app, done) { p in
+                final class Opened: @unchecked Sendable { var what: [String] = [] }
+                let seen = Opened(), realApps = controlMacApps, realLaunch = ControlPage.launch, realLinks = ControlPage.opensLinks, realFront = ControlPanel.inFront
+                let chrome = URL(fileURLWithPath: "/Applications/Google Chrome.app"), tabs = app.tabs.count
+                controlMacApps = { [chrome] }
+                ControlPage.launch = { _, u in seen.what.append(u?.absoluteString ?? "app") }
+                ControlPage.opensLinks = { _ in true }
+                ControlPanel.inFront = { chrome }
+                func finish(_ r: Outcome) { controlMacApps = realApps; ControlPage.launch = realLaunch; ControlPage.opensLinks = realLinks; ControlPanel.inFront = realFront; done(r) }
+                ControlPanel.testPlanner = ControlNoAI(why: "needed an AI")
+                speak(p, "Відкрий гугл хром.") { speak(p, "Open new tab, Docs New.") { speak(p, "відкрий ютуб") {
+                    guard seen.what == ["app", "https://docs.new", "https://www.youtube.com"], app.tabs.count == tabs else { return finish(.fail("opened \(seen.what), tabs \(app.tabs.count - tabs), \(p.lines)")) }
+                    p.hide(); p.show()
+                    say(p, "open docs new") { finish(app.tabs.count == tabs + 1 && seen.what.count == 3 ? .pass("no AI needed, all in Chrome, and back here after the panel was closed") : .fail("opened \(seen.what), tabs \(app.tabs.count - tabs), \(p.lines)")) }
+                } } }
+            }
+        }
+        register("control-knows-simple-commands-in-ukrainian") { app, done in
+            let s = ControlScreen(app: "a.test", bundleID: "a", window: "", elements: [ControlElement(id: 7, role: "link", label: "Ціни", value: "", secure: false, focused: false)])
+            let want: [(String, ControlAction?)] = [("Прокрути вниз.", .scroll(.down)), ("вгору", .scroll(.up)), ("Назад", .press("cmd+[")), ("Відкрий нову вкладку.", .press("cmd+t")), ("закрий вкладку", .press("cmd+w")),
+                ("натисни ціни", .click(7)), ("відкрий ціни", .click(7)), ("відкрий гітхаб", .openURL("https://github.com")), ("відкрий flisk.si", .openURL("https://flisk.si")), ("open YouTube", .openURL("https://www.youtube.com")),
+                ("Відкрий нову вкладку, docs.new.", .openURL("https://docs.new")), ("відкрий ютуб і знайди Океан Ельзи", nil), ("знайди погоду", nil), ("відкрий щось цікаве", nil)]
+            let bad = want.filter { controlInstant(controlTidy($0.0), screen: s) != $0.1 }.map(\.0)
+            let tidy = [("Open Docs New", "Open docs.new"), ("Відкрий нову вкладку DAX.new.", "Відкрий нову вкладку docs.new."), ("read the docs new version", "read the docs new version"), ("open the docs, new ideas are there", "open the docs, new ideas are there"), ("open sheets dot new in Chrome", "open sheets.new in Chrome")]
+            let off = tidy.filter { controlTidy($0.0) != $0.1 }.map { $0.0 + " -> " + controlTidy($0.0) }
+            done(bad.isEmpty && off.isEmpty ? .pass("\(want.count) phrases") : .fail("\(bad) \(off)"))
+        }
         register("control-asks-only-about-addresses-that-matter") { app, done in
             let s = ControlScreen(app: "a.test", bundleID: "a", window: "", elements: [])
             func free(_ u: String) -> Bool { if case .allow = controlJudge(.openURL(u), on: s, request: "\u{0437}\u{043D}\u{0430}\u{0439}\u{0434}\u{0438}") { return true } else { return false } }
