@@ -135,6 +135,10 @@ actor ControlLoop {
           // The page may have moved on, or the person switched tabs, while the model thought: never act on a page the model did not see.
           let moved = fresh.bundleID != seen.bundleID
             || (firstInBatch && usesFocus(action) && !sameFocus(seen, fresh))
+          // Nothing of ours has run since the model looked, so another tab means the person went there: stop, do not follow.
+          if firstInBatch && fresh.bundleID.prefix { $0 != "|" } != seen.bundleID.prefix { $0 != "|" } {
+            return .end(.failed("You moved to another tab, so I stopped."))
+          }
           if moved {
             st.history.append(ControlStep(action: action, result: "The screen changed, so I did not do this."))
             st.cur = fresh; return .more(fresh)
@@ -199,6 +203,8 @@ actor ControlLoop {
       if changesScreen(action) {
         if settle > .zero { do { try await Task.sleep(for: settle) } catch { return .end(.stopped) } }
         st.dirty = true
+      } else if case .type = action {
+        st.dirty = true   // focus and buttons may have changed: judge the next step on what is there now
       }
     }
     if !touchedMac, let said = lastSaid { return .end(.finished(said)) }

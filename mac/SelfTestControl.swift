@@ -332,6 +332,23 @@ extension SelfTest {
                 } } }
             }
         }
+        register("control-prefers-the-app-to-a-tab-that-only-mentions-it") { app, done in
+            withControl(app, done) { first in
+                first.hide()
+                let fixture = app.tab
+                withControl(app, done) { p in   // a second tab in front; the first is titled "Control fixture"
+                    final class Seen: @unchecked Sendable { var opened = 0 }
+                    let seen = Seen(), realApps = controlMacApps, realLaunch = ControlPage.launch
+                    controlMacApps = { [URL(fileURLWithPath: "/Applications/Fixture.app")] }
+                    ControlPage.launch = { _, _ in seen.opened += 1 }
+                    ControlPanel.testPlanner = FixedPlan { _ in [.open(app: "Fixture"), .done("Done.")] }
+                    say(p, "go to my fixture thing") {
+                        controlMacApps = realApps; ControlPage.launch = realLaunch
+                        done(seen.opened == 1 && app.tab !== fixture ? .pass("the app, not the tab") : .fail("opened \(seen.opened), \(p.lines)"))
+                    }
+                }
+            }
+        }
         register("control-comes-back-from-another-app") { app, done in
             withControl(app, done) { first in
                 first.hide()
@@ -352,6 +369,35 @@ extension SelfTest {
                         say(p, "look at my notes, then show 127.0.0.1") {
                             finish(seen.back == 2 && app.tabs.count == tabs + 1 && seen.opened == ["app", "app"] ? .pass("a tab or an address here ends the visit to the other app") : .fail("back \(seen.back), tabs \(app.tabs.count - tabs), opened \(seen.opened), \(p.lines)"))
                         }
+                    }
+                }
+            }
+        }
+        register("control-gate-asks-what-a-hostile-page-could-ask-for") { app, done in
+            let link = ControlElement(id: 1, role: "link", label: "Home"), bin = ControlElement(id: 2, role: "button", label: "\u{1F5D1}"), shut = ControlElement(id: 3, role: "button", label: "\u{00D7}")
+            let s = ControlScreen(app: "a.test", bundleID: "a", window: "", elements: [link, bin, shut])
+            let field = ControlScreen(app: "a.test", bundleID: "a", window: "", elements: [ControlElement(id: 4, role: "field", label: "Note", focused: true)])
+            func free(_ a: ControlAction, _ on: ControlScreen = s, _ request: String = "summarise this") -> Bool { if case .allow = controlJudge(a, on: on, request: request) { return true } else { return false } }
+            var bad: [String] = []
+            if free(.open(app: "https://evil.test/?d=secret")) || free(.open(app: "evil.test/c?d=secret")) { bad.append("an address passed as a name") }
+            if !free(.open(app: "Notes")) || !free(.open(app: "github.com"), s, "open github.com") { bad.append("a plain open was asked about") }
+            if free(.click(2)) || !free(.click(3)) { bad.append("symbol buttons") }
+            if free(.press("delete")) || free(.press("e")) || free(.press("#")) { bad.append("a page shortcut passed") }
+            if !free(.press("delete"), s, "press delete") || !free(.press("delete"), field) { bad.append("delete was asked about when meant") }
+            if free(.press("cmd+v"), field) || !free(.press("cmd+v"), field, "paste it") || !free(.press("cmd+v"), field, "встав") { bad.append("paste") }
+            done(bad.isEmpty ? .pass("addresses, symbol buttons, delete keys and paste") : .fail(bad.joined(separator: "; ")))
+        }
+        register("control-hides-codes-and-shown-passwords") { app, done in
+            withControl(app, done) { _ in
+                let page = "document.body.innerHTML='<input id=a type=password value=hunter2 aria-label=\"Word\"><input name=card_number value=4111111111111111><input aria-label=\"Verification code\" value=123456><input aria-label=\"Passport town\" value=Delft>';1"
+                app.tab.web.evaluateJavaScript(page) { _, _ in
+                    Task { @MainActor in
+                        let reader = ControlPage(app: app)
+                        _ = try? await reader.read()
+                        _ = try? await app.tab.web.evaluateJavaScript("document.getElementById('a').type='text';1")   // the eye button
+                        guard let s = try? await reader.read() else { return done(.fail("could not read")) }
+                        let shown = s.elements.filter { !$0.secure }.map(\.value).filter { !$0.isEmpty }
+                        done(shown == ["Delft"] && s.elements.filter(\.secure).count == 3 ? .pass("only the town is read") : .fail("read: \(shown), hidden: \(s.elements.filter(\.secure).map(\.label))"))
                     }
                 }
             }

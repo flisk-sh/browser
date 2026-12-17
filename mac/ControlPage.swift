@@ -19,7 +19,13 @@ enum ControlScript {
       var SEL = 'a[href],button,input,select,textarea,summary,[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"],[onclick],' +
         ['button','link','menuitem','menuitemcheckbox','menuitemradio','tab','checkbox','switch','radio','option','textbox','searchbox','combobox'].map(function (r) { return '[role="' + r + '"]'; }).join(',');
       W.secret = function (el) {
-        return el.type === 'password' || /(^|\s)(cc-|one-time-code|current-password|new-password)/.test((el.getAttribute('autocomplete') || '').toLowerCase());
+        // once a password box, always one: the "show password" eye turns it into a text box
+        if (el.type === 'password') { el.__secret = true; return true; }
+        if (el.__secret || /(^|\s)(cc-|one-time-code|current-password|new-password)/.test((el.getAttribute('autocomplete') || '').toLowerCase())) return true;
+        if (!(el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|submit|reset|image|checkbox|radio|hidden|file|range|color)$/.test((el.type || '').toLowerCase())))) return false;
+        // many sites mark card and code fields only by name, id or label
+        var by = [el.name, el.id, el.getAttribute('aria-label'), el.getAttribute('placeholder')].concat([].map.call(el.labels || [], function (l) { return l.innerText; })).join(' ').toLowerCase().replace(/[_-]+/g, ' ');
+        return /passw|passcode|\bpwd\b|\bcv[cv]2?\b|card ?num|\bcc ?num|credit ?card|one ?time ?(code|pass)|\botp\b|\b2fa\b|(verification|security|auth) ?code|\bssn\b|\biban\b|\bpin( code)?\b|private key|recovery phrase|seed phrase|api ?key|secret|пароль|код підтвердження|код подтверждения|номер карт/.test(by);
       };
       W.editable = function (el) { return el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && W.role(el) === 'field'); };
       W.name = function (el) {
@@ -201,7 +207,7 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
             guard let id = o["id"] as? Int, let role = o["role"] as? String, let name = o["name"] as? String else { continue }
             names[id] = name
             let hidden = o["secure"] as? Bool ?? false
-            items.append(ControlElement(id: id, role: role, label: ControlPage.label(name), value: hidden ? "(hidden)" : (o["value"] as? String ?? ""),
+            items.append(ControlElement(id: id, role: role, label: role == "text" ? String(name.prefix(220)) : ControlPage.label(name), value: hidden ? "(hidden)" : (o["value"] as? String ?? ""),
                                         secure: hidden, focused: o["focused"] as? Bool ?? false))
         }
         return ControlScreen(app: tab.web.url?.host ?? "", bundleID: tab.id.uuidString + "|" + doc, window: r["title"] as? String ?? "", elements: items)
@@ -313,8 +319,13 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
             let host = URL(string: app.tabURL(t))?.host?.lowercased() ?? ""
             return t.title.lowercased().contains(q) || host.split(separator: ".").contains { $0 == q.replacingOccurrences(of: " ", with: "") }
         }
-        if let t = app.visible.first(where: { hit($0) && $0 !== app.tab }), let i = app.idx(t.id) { backHere(app); app.show(i); return nil }
-        if let mac = controlMacApp(name) {
+        // A tab of that site comes first, then the app of that name, and only then a tab whose title merely mentions it:
+        // a search tab titled "Google Chrome - search" must not stand in for Chrome.
+        func site(_ t: Tab) -> Bool { (URL(string: app.tabURL(t))?.host?.lowercased() ?? "").split(separator: ".").contains { $0 == q.replacingOccurrences(of: " ", with: "") } }
+        let mac = controlMacApp(name)
+        let found = app.visible.first(where: { site($0) && $0 !== app.tab }) ?? (mac == nil ? app.visible.first(where: { hit($0) && $0 !== app.tab }) : nil)
+        if let t = found, let i = app.idx(t.id) { backHere(app); app.show(i); return nil }
+        if let mac = mac {
             do { try await ControlPage.launch(mac, nil) } catch { throw ControlError("I could not open \(ControlPage.title(mac)).") }
             outside = mac; stay = mac
             return "Opened \(ControlPage.title(mac))."

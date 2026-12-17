@@ -45,7 +45,7 @@ private func tidy(_ s: String, _ limit: Int) -> String {
 
 private func line(_ e: ControlElement) -> String {
   var s = "[\(e.id)] " + tidy(e.role, 20)
-  let label = tidy(e.label, 60)
+  let label = tidy(e.label, e.role == "text" ? 220 : 60)
   if !label.isEmpty { s += " \"\(label)\"" }
   if e.secure { s += " = (hidden)" } // the real value is never read here
   else {
@@ -70,7 +70,14 @@ private func renderScreen(_ screen: ControlScreen) -> String {
   }
   var chosen: [Int] = []
   var used = head.count + 30 // 30 kept for the "not shown" note
-  for i in order {
+  // Some of the page's own text goes first, at most this much, or a page full of links would send none of it.
+  var textLeft = 1500
+  for i in order where screen.elements[i].role == "text" {
+    let cost = line(screen.elements[i]).count + 1
+    if cost > textLeft { break }
+    chosen.append(i); textLeft -= cost; used += cost
+  }
+  for i in order where screen.elements[i].role != "text" {
     let cost = line(screen.elements[i]).count + 1
     if chosen.count >= maxElements || used + cost > maxScreenChars { break }
     chosen.append(i)
@@ -172,13 +179,14 @@ struct ControlModel: ControlPlanner {
       return try actions(from: JSONSerialization.data(withJSONObject: ["content": [["type": "text", "text": text]]]), screen: screen)
     }
     let url = try endpoint()
-    let body: [String: Any] = [
+    var body: [String: Any] = [
       "model": config.model,
-      "max_tokens": 700,
+      "max_tokens": 1500,
       "temperature": 0,
       "system": systemPrompt,
       "messages": [["role": "user", "content": userMessage(request: request, screen: screen, history: history, before: before)]],
     ]
+    if url.host == "api.anthropic.com" { body["temperature"] = nil }   // newer Claude models refuse it
     var req = URLRequest(url: url, timeoutInterval: 45)
     req.httpMethod = "POST"
     req.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
@@ -231,6 +239,7 @@ struct ControlModel: ControlPlanner {
       default: throw ControlError(Text.offline)
       }
     } catch {
+      if ["localhost", "127.0.0.1"].contains(config.baseURL.host ?? "") { throw ControlError("Ollama is not answering on this Mac. Start it and try again.") }
       throw ControlError(Text.offline)
     }
   }
@@ -238,7 +247,8 @@ struct ControlModel: ControlPlanner {
   private func failure(status: Int, body: Data) -> ControlError {
     switch status {
     case 401, 403:
-      return ControlError("The model did not accept the key. Get a free key at https://inference.flisk.si and try again.")
+      if config.baseURL.host == "api.anthropic.com" { return ControlError("Anthropic did not accept the key. Put a new one in from the gear menu.") }
+      return ControlError("Flisk did not accept the key. Remove it from the gear menu, or get a free one at https://inference.flisk.si.")
     case 429:
       // Only used to tell the two causes apart. The upstream text itself is never shown.
       let said = errorText(body)

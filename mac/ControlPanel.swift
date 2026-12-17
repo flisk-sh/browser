@@ -1,10 +1,10 @@
 import Cocoa
 import WebKit
 
-// Control's panel: the waveform button in the toolbar opens it over the page. Hold the microphone (or Control+Option+Space)
-// and talk, or type. Simple commands ("scroll down", "click Archive", "open github.com") never use an AI and nothing leaves
-// the Mac. For everything else the person picks an AI in the panel's menu; only then is the open page sent to it, as text.
-// No AI is chosen until the person does that, and a private window never uses one.
+// Control's panel: the waveform button in the toolbar opens it over the page. Press the microphone (or Control+Option+Space)
+// once and talk, or type. Spoken words go to Flisk to become text. Simple commands ("scroll down", "click Archive",
+// "open github.com") need no AI. For everything else the open page is sent, as text, to the AI chosen in the panel's menu:
+// Flisk's free one unless the person picks another. A private window uses neither the microphone nor an AI.
 
 // MARK: which AI
 
@@ -24,6 +24,7 @@ enum ControlAI: String, CaseIterable {
     private var keyFile: URL? {
         switch self { case .flisk: return ControlAI.dir.appendingPathComponent("key"); case .claude: return ControlAI.dir.appendingPathComponent("claude-key"); default: return nil }
     }
+    func removeKey() { if let f = keyFile { try? FileManager.default.removeItem(at: f) } }
     /// What the person saved: a key, or the model name for Ollama.
     var secret: String {
         if self == .ollama { return UserDefaults.standard.string(forKey: ControlAI.ollamaKey) ?? "" }
@@ -119,6 +120,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     private var planned = false   // this request went to an AI
     private var askingMac = false
     private var page: ControlPage?   // of the last request: it knows which other app this conversation is in
+    private var fromVoice = false    // the words in the field came from the microphone, not the keyboard
     private var ignored = 0          // things heard in the other app that were no request
     private var round = 0         // each request gets one: what an older one still reports is dropped
     private var talk: [ControlTalk] = []   // this conversation, forgotten when the panel closes
@@ -362,7 +364,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         }
         if ControlAI.chosen == .login, ControlPanel.testPlanner == nil { ControlModel.warmClaude() }
         do {
-            try ear.start(onPartial: { [weak self] t in self?.field.stringValue = t },
+            try ear.start(onPartial: { [weak self] t in self?.fromVoice = true; self?.field.stringValue = t },
                           onTurn: { [weak self] t in guard let s = self else { return }; s.mute(); s.field.stringValue = ""; s.turn(t) },
                           onDeaf: { [weak self] d in self?.deaf(d) })
         } catch { return micOff((error as? ControlError)?.message ?? L("control.mic_off")) }
@@ -372,6 +374,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     private func mute() {
         guard mic.live else { return }
         ear.cancel(); mic.set(live: false); field.placeholderString = L("control.placeholder")
+        if fromVoice { field.stringValue = ""; fromVoice = false }   // half a sentence left there would keep the microphone off
         quietPages(false)
     }
     /// A page must not be able to speak to Control, or answer its questions: sound in pages pauses while it listens.
@@ -392,7 +395,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         if isRunning { cancel(); return listen() }
         handsFree = false; add(L("control.paused"), Theme.text2)
     }
-    private static let yesWords: Set<String> = ["yes", "yeah", "yep", "yes please", "yes do it", "do it", "ok", "okay", "так", "так так", "ага", "добре", "давай", "так давай", "роби", "да", "да да", "хорошо", "ja", "oui", "sí", "si"]
+    private static let yesWords: Set<String> = ["yes", "yeah", "yep", "yes please", "yes do it", "do it", "yes send it", "так", "так так", "так давай", "так роби", "так відправ", "так надішли", "да", "да да", "да отправь", "да давай", "ja", "oui", "sí"]
     private static let noWords: Set<String> = ["no", "nope", "no thanks", "cancel", "don't", "ні", "не треба", "скасуй", "нет", "не надо", "nee", "nein", "non"]
     private static let stopWords: Set<String> = ["stop", "stop listening", "never mind", "стоп", "зупинись", "досить", "годі", "хватит", "остановись", "stopp"]
     private func deaf(_ d: ControlDeaf) {
@@ -406,7 +409,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     private func micOff(_ why: String) { add(why, Theme.bad); offer("com.apple.settings.PrivacySecurity.extension?Privacy_Microphone") }
     private func offer(_ pane: String) { fixURL = URL(string: "x-apple.systempreferences:" + pane); fix.isHidden = false }
     /// Typing takes over from talking.
-    func controlTextDidChange(_ n: Notification) { handsFree = false; mute() }
+    func controlTextDidChange(_ n: Notification) { fromVoice = false; handsFree = false; mute() }
 
     // MARK: keys: Control+Option+Space starts and stops listening, Escape stops everything
 
@@ -414,11 +417,12 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self = self, let w = self.window, e.window === w || (e.window == nil && w.isKeyWindow) else { return e }
             let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
-            if e.keyCode == 49, mods == [.control, .option] {
+            // With Command too, for Macs where Control+Option+Space switches the keyboard language.
+            if e.keyCode == 49, mods == [.control, .option] || mods == [.control, .option, .command] {
                 if !e.isARepeat { if self.isHidden { self.open() } else { self.micPressed() } }
                 return nil
             }
-            if e.keyCode == 53, self.isRunning { self.stopAll(); return nil }
+            if e.keyCode == 53, self.isRunning || self.mic.live { self.stopAll(); return nil }
             return e
         }
     }
@@ -470,7 +474,9 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         f.placeholderString = a == .ollama ? L("control.ollama_hint") : L(!a.secret.isEmpty ? "control.key_saved" : a == .flisk ? "control.key_optional" : "control.key_hint")
         f.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
         alert.accessoryView = f; alert.window.initialFirstResponder = f
+        if a != .ollama, !a.secret.isEmpty { alert.addButton(withTitle: L("control.remove_key")) }
         alert.beginSheetModal(for: w) { [weak self] r in
+            if r == .alertThirdButtonReturn { a.removeKey(); self?.add(L("control.key_removed"), Theme.ok); return }
             guard r == .alertFirstButtonReturn else { return }
             if !f.stringValue.isEmpty, !a.save(f.stringValue) { self?.add(L("control.key_failed"), Theme.bad); return }
             guard a.config != nil else { self?.add(L("control.key_missing"), Theme.bad); return }

@@ -9,8 +9,10 @@ func controlJudge(_ action: ControlAction, on screen: ControlScreen, request: St
   case .say, .done, .scroll:
     return .allow
 
-  case .open:
-    return .allow   // switches to an open tab or runs a search
+  case .open(let name):
+    // A "name" that is an address is loaded as one, so it gets every check an address gets.
+    if let u = controlAddress(name) { return controlJudge(.openURL(u), on: screen, request: request) }
+    return .allow   // switches to an open tab, opens an app or runs a search
 
   case .click(let id):
     guard let el = screen.element(id) else { return .refuse("That item is not on the screen.") }
@@ -43,8 +45,13 @@ func controlJudge(_ action: ControlAction, on screen: ControlScreen, request: St
     if !c.mods.isDisjoint(with: ["cmd", "ctrl"]) {
       let tabs = c.mods.subtracting(["shift"]) == ["ctrl"] && c.key == "tab"
       let safe = c.mods.subtracting(["shift"]) == ["cmd"] && safeCmdKeys.contains(c.key)
+      // Paste hands the clipboard to the page, so it has to be asked for.
+      if safe && c.key == "v" && !saidOne(request, pasteWords) { return ask }
       return tabs || safe ? .allow : ask
     }
+    // Delete and single letters are an app's own shortcuts outside a text field: mail is archived or deleted that way.
+    let typing = screen.elements.first { $0.focused }?.role == "field"
+    if !typing && (c.key == "delete" || c.key == "backspace" || c.key.count == 1) && !saidOne(request, deleteWords) { return ask }
     if c.key == "return" && !plain { return ask }
     if plain && (c.key == "return" || c.key == "space") {
       let focused = screen.elements.first { $0.focused }
@@ -179,7 +186,10 @@ private func unexpected(_ el: ControlElement, _ label: String, _ request: String
   if el.role == "submit" { return true }   // sends a form that changes something, or one with a password or card field
   guard el.role == "button" || el.role == "menu" else { return false }
   let known = harmless.union(tokens(request))
-  return !tokens(normalizedLabel(label)).allSatisfy(known.contains)
+  let words = tokens(normalizedLabel(label))
+  // A button that is only a symbol or an emoji says nothing we can check: "🗑" and "➤" are delete and send.
+  if words.isEmpty { return !harmlessSymbols.contains(label) }
+  return !words.allSatisfy(known.contains)
 }
 
 private let harmless: Set<String> = Set(tokens("""
@@ -187,6 +197,11 @@ private let harmless: Set<String> = Set(tokens("""
   play pause mute unmute copy undo redo bold italic refresh reload home details expand collapse zoom in out full screen page top bottom up down left right
   the a an of to this all
   """))
+
+private let harmlessSymbols: Set<String> = ["×", "✕", "✖", "+", "−", "-", "‹", "›", "<", ">", "«", "»", "←", "→", "↑", "↓", "…", "⋯", "⋮", "☰", "▶", "⏸", "?"]
+private let pasteWords: Set<String> = Set(tokens("paste встав вставь вставить вставити plak coller pegar einfügen incolla wklej colar"))
+private let deleteWords: Set<String> = Set(tokens("delete remove erase clear backspace видали видалити удали удалить сотри зітри"))
+private func saidOne(_ request: String, _ words: Set<String>) -> Bool { tokens(request).contains(where: words.contains) }
 
 private let safeCmdKeys: Set<String> = ["a", "c", "v", "x", "z", "f", "t", "l", "r", "[", "]", "=", "-", "+", "0"]
 
