@@ -225,13 +225,13 @@ Select text on a page and a small box offers **Fix in Flisk Code**, **Ask agent 
 
 #### Control: say it or type it
 
-Press the sound wave button in the toolbar, or hold `Control+Option+Space` and talk. It works on the page you have open, with no extension, no second app and no Accessibility permission.
+Press the sound wave button in the toolbar, or press `Control+Option+Space` once, and talk. Nothing to hold: it starts when you pause, and listens on until you press again, press Esc, say "stop", type, or leave the window. It works on the page you have open, with no extension, no second app and no Accessibility permission.
 
 - **Simple commands need no AI and send nothing:** "scroll down", "click Archive", "open pull requests" (a link on the page, an open tab, or a search), "open github.com", "go back", "new tab", "type hello", "press escape".
-- **Anything else needs an AI that you choose** with the gear in the panel: Flisk with your free key, Claude with your own key, or a model in Ollama on this Mac. None is chosen until you do. Your words, the page's visible controls and a little of its text are then sent to that AI, and to nobody else.
+- **Anything else uses Flisk's free AI**, with no key and no sign-in, up to a daily limit for each person and for everybody. The gear in the panel changes it: a free Flisk key for more requests, Claude with your own key, a model in Ollama on this Mac, or no AI at all. Your words, the page's visible controls and a little of its text are sent to that AI. Flisk's free AI can pass them to outside providers of free models, so use Ollama for private pages.
 - **It asks first** before it sends, posts, buys, deletes, submits a form, or presses a button you did not name. `Escape` stops it.
 - **It never reads or types into** password, card and one-time-code fields. In a private window it never uses an AI.
-- **Your voice stays on the Mac.** Speech is recognized on the device, only while you hold the key or button. If your language is not on the Mac yet, it says so and you can type.
+- **Your voice stays on the Mac.** Speech is recognized on the device, and the microphone icon shows when it is on. Apple's recognizer needs **Dictation** turned on once (System Settings, Keyboard); if it is off, or your language is not on the Mac yet, the panel says so and opens the right settings. Typing always works.
 
 It cannot see inside frames from other sites, or things drawn on a canvas. The same idea for every other Mac app is [Flisk Control](https://github.com/flisk-sh/control).
 
