@@ -35,7 +35,14 @@ async function strip(body: ReadableStream | string | null, finalUrl: URL, opts: 
     .on("script", { element: () => { scripts++ } })
     .on("p,li,h1,h2,h3,h4,td,pre,blockquote,a", { text: t => { textLen += t.text.trim().length } })
     .on("script,style,svg,noscript,iframe,frame,frameset,base,area,portal,link,meta,object,embed,form,input,button,video,audio" + (opts.rewriteLinks ? ",nav,header,footer,aside,dialog" : ""), { element: e => e.remove() })
-    .on("*", { element: e => { for (const [n] of [...e.attributes]) { const v = e.getAttribute(n) ?? ""; if (!KEEP.has(n) || ((n === "href" || n === "src") && !safeUrl(v) && !(n === "src" && e.tagName === "img" && isImgData(v)))) e.removeAttribute(n) } } })
+    .on("*", { element: e => {
+      if (e.removed) return
+      const drop: string[] = []
+      for (const [n, v] of e.attributes) {
+        if (!KEEP.has(n) || ((n === "href" || n === "src") && !safeUrl(v) && !(n === "src" && e.tagName === "img" && isImgData(v)))) drop.push(n)
+      }
+      for (const n of drop) e.removeAttribute(n)
+    } })
     .on("a", { element: e => { const h = e.getAttribute("href"); if (h) e.setAttribute("href", opts.rewriteLinks ? "/?url=" + encodeURIComponent(abs(h)) : abs(h)) } })
     .on("img", { element: e => { const s = e.getAttribute("src"); if (s && !isImgData(s)) e.setAttribute("src", abs(s)) } })
     .on("head", { element: e => { if (opts.rewriteLinks) e.append(STYLE, { html: true }) } })
