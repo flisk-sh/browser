@@ -48,11 +48,20 @@ actor ControlLoop {
     var checkedDone = false         // asked once more after a page was opened and the model said done
     var did: String?                // what the last action really did, when the runner says so
     var dirty = false               // the screen may have changed since `cur` was read
+    var tab: String?                // the tab this request is on
+    var mayMove = false             // our own last step could have changed it
+    /// True when the page in front is another tab and nothing of ours took us there.
+    mutating func wentElsewhere(_ s: ControlScreen) -> Bool {
+      let now = String(s.bundleID.prefix { $0 != "|" })
+      if tab == nil || mayMove { tab = now; mayMove = false; return false }
+      return tab != now
+    }
   }
 
   private static let maxBrainCalls = 6
   private static let maxActions = 20
   private static let tooMany = "That is taking too many steps, so I stopped."
+  private static let movedAway = "You moved to another tab, so I stopped."
 
   private func execute(_ request: String) async -> Ending {
     if Task.isCancelled { return .stopped }
@@ -60,6 +69,7 @@ actor ControlLoop {
       return Task.isCancelled ? .stopped : .failed("I cannot read this page.")
     }
     var st = RunState(cur: screen)
+    _ = st.wentElsewhere(screen)
 
     if let a = controlInstant(request, screen: screen) {
       switch await runBatch([a], seen: screen, request: request, st: &st, instant: true) {
@@ -89,7 +99,10 @@ actor ControlLoop {
       case .completed: break
       }
       if let next { screen = next }
-      else if let s = await freshRead() { screen = s; st.cur = s }
+      else if let s = await freshRead() {
+        if st.wentElsewhere(s) { return .failed(Self.movedAway) }
+        screen = s; st.cur = s
+      }
       else { return Task.isCancelled ? .stopped : .failed("I lost sight of the page.") }
     }
   }
@@ -131,14 +144,12 @@ actor ControlLoop {
       if st.dirty {
         guard let fresh = await freshRead() else { return .end(Task.isCancelled ? .stopped : .failed("I lost sight of the page.")) }
         st.dirty = false
+        // Another tab that no step of ours opened means the person went there: stop, do not follow.
+        if st.wentElsewhere(fresh) { return .end(.failed(Self.movedAway)) }
         if !opensApp(action) && !appMayChange {
           // The page may have moved on, or the person switched tabs, while the model thought: never act on a page the model did not see.
           let moved = fresh.bundleID != seen.bundleID
             || (firstInBatch && usesFocus(action) && !sameFocus(seen, fresh))
-          // Nothing of ours has run since the model looked, so another tab means the person went there: stop, do not follow.
-          if firstInBatch && fresh.bundleID.prefix { $0 != "|" } != seen.bundleID.prefix { $0 != "|" } {
-            return .end(.failed("You moved to another tab, so I stopped."))
-          }
           if moved {
             st.history.append(ControlStep(action: action, result: "The screen changed, so I did not do this."))
             st.cur = fresh; return .more(fresh)
@@ -171,6 +182,7 @@ actor ControlLoop {
         // The screen may have changed while the person thought: look again before acting.
         guard let fresh = await freshRead() else { return .end(Task.isCancelled ? .stopped : .failed("I lost sight of the page.")) }
         if Task.isCancelled { return .end(.stopped) }
+        if st.wentElsewhere(fresh) { return .end(.failed(Self.movedAway)) }
         var unchanged = sameTarget(action, st.cur, fresh)
         let again = controlJudge(action, on: fresh, request: request)
         // A different question on the fresh screen means the person said yes to something else.
@@ -188,6 +200,7 @@ actor ControlLoop {
       if Task.isCancelled { return .end(.stopped) }
       onEvent(.acting(action))
       st.last = action; st.streak = streak; st.actionCount += 1
+      switch action { case .type, .scroll: st.mayMove = false; default: st.mayMove = true }
       do {
         st.did = nil
         st.did = try await runner.run(action, on: st.cur)

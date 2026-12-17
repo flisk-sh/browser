@@ -10,6 +10,12 @@ enum ControlDeaf: Equatable, Error { case quiet, limit, failed(String) }
 @MainActor protocol ControlHearing: AnyObject {
   func start(onPartial: @escaping @MainActor (String) -> Void, onTurn: @escaping @MainActor (String) -> Void, onDeaf: @escaping @MainActor (ControlDeaf) -> Void) throws
   func cancel()
+  var hasSpeech: Bool { get }
+  func finish()
+}
+extension ControlHearing {
+  var hasSpeech: Bool { false }
+  func finish() {}
 }
 
 /// Finds speech in 16 kHz sound and says when to ask for its words. Silence never leaves this type.
@@ -24,6 +30,14 @@ struct ControlEars {
   private var rest: [Int16] = [], before: [Int16] = []
   private var floor = 0.0, calm = 0, run = 0, voiced = 0, asked = 0
   var talking: Bool { !clip.isEmpty }
+
+  /// Somebody said something, long enough to be a word.
+  var spoke: Bool { voiced >= 8 }
+  /// The person says they are done: true when there is speech that has not been sent yet.
+  mutating func flush() -> Bool {
+    guard spoke, !covered else { return false }
+    covered = true; asked = clip.count; return true
+  }
 
   /// True when the clip should be sent now.
   mutating func take(_ s: [Int16]) -> Bool {
@@ -78,7 +92,7 @@ func controlWav(_ s: [Int16]) -> Data {
 func controlMadeUp(_ t: String) -> Bool {
   let credits = #"dimatorzok|amara\.org|subtitles by|(thanks|thank you) for watching|дякую за перегляд|спасибо за просмотр|продолжение следует|редактор субтитров|субтитр\S* (созда|сдела|подготов|підготу|делал)"#
   return t.range(of: credits, options: [.regularExpression, .caseInsensitive]) != nil
-    || t.range(of: #"^\W*(thank you|thanks|you|bye|дякую|спасибо)\W*$"#, options: [.regularExpression, .caseInsensitive]) != nil
+    || t.range(of: #"^\W*(thank you|thanks|you|bye|ok|okay|ок|окей|hm+|mm+|uh+|um+|дякую|спасибо)\W*$"#, options: [.regularExpression, .caseInsensitive]) != nil
 }
 
 /// Turns sound into words while the person talks, and says when they are done. The clock is the sound itself, so tests need no waiting.
@@ -94,19 +108,30 @@ func controlMadeUp(_ t: String) -> Bool {
     self.ask = ask; self.onPartial = onPartial; self.onTurn = onTurn; self.onDeaf = onDeaf
   }
   func end() { over = true }
+  private var finishing = false
+  /// Is there anything to act on if the person stops now?
+  var hasSpeech: Bool { !words.isEmpty || ears.spoke }
+  /// Stop listening, hear the whole of what was said, then act on it.
+  func finish() {
+    guard !over, !finishing else { return }
+    finishing = true
+    if ears.flush() { send() }
+    settle()
+  }
 
   func take(_ s: [Int16]) {
-    guard !over else { return }
+    guard !over, !finishing else { return }
     time += Double(s.count) / Double(ControlEars.rate)
-    if ears.take(s) {
-      sent += 1
-      let n = sent, ask = ask, sound = controlWav(ears.clip)
-      Task { [weak self] in
-        do { let t = try await ask(sound); self?.answered(n, t.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        catch { self?.failed(n, error as? ControlDeaf ?? .failed(error.localizedDescription)) }
-      }
-    }
+    if ears.take(s) { send() }
     settle()
+  }
+  private func send() {
+    sent += 1
+    let n = sent, ask = ask, sound = controlWav(ears.clip)
+    Task { [weak self] in
+      do { let t = try await ask(sound); self?.answered(n, t.trimmingCharacters(in: .whitespacesAndNewlines)) }
+      catch { self?.failed(n, error as? ControlDeaf ?? .failed(error.localizedDescription)) }
+    }
   }
 
   private func answered(_ n: Int, _ heard: String) {
@@ -118,10 +143,14 @@ func controlMadeUp(_ t: String) -> Bool {
   }
   private func failed(_ n: Int, _ why: ControlDeaf) {
     guard !over, n > shown else { return }
-    if why == .limit || (n == sent && ears.covered) { end(); onDeaf(why) }   // a later piece will bring the words of one lost on the way
+    if why == .limit || (n == sent && (ears.covered || finishing)) { end(); onDeaf(why) }   // a later piece will bring the words of one lost on the way
   }
   private func settle() {
     guard !over else { return }
+    if finishing {
+      guard shown == sent else { return }   // the answer is on its way
+      end(); return words.isEmpty ? onDeaf(.quiet) : onTurn(words)
+    }
     if shown == sent, !words.isEmpty, ears.covered, ears.full || ears.silence >= (controlIsWhole(words) ? 0.3 : 0.7) { end(); return onTurn(words) }
     if time > 3, ears.peak < 1 { end(); return onDeaf(.failed(L("control.no_sound"))) }
     if time > Self.patience, words.isEmpty, shown == sent { end(); onDeaf(.quiet) }
@@ -195,6 +224,13 @@ final class ControlVoice: ControlHearing {
     observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.reconfigure() }
     }
+  }
+
+  var hasSpeech: Bool { hearer?.hasSpeech ?? false }
+  /// Stop the microphone, then act on everything that was said.
+  func finish() {
+    engine?.stop()
+    hearer?.finish()
   }
 
   /// Stops listening and drops what was heard.

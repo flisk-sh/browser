@@ -387,6 +387,20 @@ extension SelfTest {
             if free(.press("cmd+v"), field) || !free(.press("cmd+v"), field, "paste it") || !free(.press("cmd+v"), field, "встав") { bad.append("paste") }
             done(bad.isEmpty ? .pass("addresses, symbol buttons, delete keys and paste") : .fail(bad.joined(separator: "; ")))
         }
+        register("control-knows-everyday-wordings") { app, done in
+            let send = ControlElement(id: 1, role: "button", label: "Send")
+            let s = ControlScreen(app: "a.test", bundleID: "a", window: "", elements: [send])
+            let want: [(String, ControlAction?)] = [
+                ("Open the Notes app.", .open(app: "Notes")), ("press send", .click(1)), ("Undo that.", .press("cmd+z")),
+                ("page down", .scroll(.down)), ("прокрути трохи вниз", .scroll(.down)), ("Open google.com slash maps", .openURL("https://google.com/maps")),
+                ("open the app", nil),
+            ]
+            var bad = want.filter { controlInstant(controlTidy($0.0), screen: s) != $0.1 }.map(\.0)
+            if controlJudge(.press("cmd+w"), on: s, request: "закрий вкладку") != .allow { bad.append("close tab in Ukrainian was asked about") }
+            if controlJudge(.press("cmd+w"), on: s, request: "summarise this") == .allow { bad.append("closed without being told") }
+            if !controlMadeUp("Okay.") || controlMadeUp("no") { bad.append("fillers") }
+            done(bad.isEmpty ? .pass("app names, send, undo, paging and fillers") : .fail(bad.joined(separator: "; ")))
+        }
         register("control-hides-codes-and-shown-passwords") { app, done in
             withControl(app, done) { _ in
                 let page = "document.body.innerHTML='<input id=a type=password value=hunter2 aria-label=\"Word\"><input name=card_number value=4111111111111111><input aria-label=\"Verification code\" value=123456><input aria-label=\"Passport town\" value=Delft>';1"
@@ -481,6 +495,15 @@ extension SelfTest {
                 let click = await play([quiet, sound(0.07, 9000), quiet]) { _ in "x" }; if !click.sizes.isEmpty { bad.append("a click was sent") }
                 await check("noise, then words", play([quiet, talk, quiet, talk, quiet]) { $0 == 1 ? "" : "Go back." }.out, ["~Go back.", "Go back."])
                 await check("limit", play([quiet, talk, quiet]) { _ in throw ControlDeaf.limit }.out, ["deaf limit"])
+                // The talk keys again, with no pause yet: everything said is heard first, then acted on.
+                let box = ControlTestBox { _ in "open github" }
+                var pressed: [String] = []
+                let h = ControlHearer(ask: { try await box.ask($0) }, onPartial: { _ in }, onTurn: { pressed.append($0) }, onDeaf: { pressed.append("deaf \($0)") })
+                for p in [quiet, talk] { for i in stride(from: 0, to: p.count, by: 1600) { h.take(Array(p[i..<min(i + 1600, p.count)])) } }
+                if !h.hasSpeech { bad.append("speech not noticed") }
+                h.finish()
+                for _ in 0..<50 where pressed.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+                check("second press", pressed, ["open github"])
                 await check("dead microphone", play([[Int16](repeating: 0, count: 64_000)]) { _ in "x" }.out, ["deaf failed(\"\(L("control.no_sound"))\")"])
                 done(bad.isEmpty ? .pass("live words, pauses, silence, clicks, noise, limit, dead microphone") : .fail(bad.joined(separator: "; ")))
             }
@@ -536,7 +559,7 @@ extension SelfTest {
                     let stays = !p.isHidden && p.superview != nil
                     _ = p.yes.accessibilityPerformPress()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                        t.web.evaluateJavaScript("L.length") { v, _ in p.hide(); done(stays && v as? Int == 0 ? .pass("a yes after switching tabs did nothing") : .fail("stays \(stays), page log \(v ?? "nil")")) }
+                        t.web.evaluateJavaScript("L.length") { v, _ in p.hide(); done(stays && v as? Int == 0 && p.lines.contains("You moved to another tab, so I stopped.") ? .pass("a yes after switching tabs did nothing") : .fail("stays \(stays), page log \(v ?? "nil"), \(p.lines)")) }
                     }
                 }
             }

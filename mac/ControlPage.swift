@@ -23,9 +23,10 @@ enum ControlScript {
         if (el.type === 'password') { el.__secret = true; return true; }
         if (el.__secret || /(^|\s)(cc-|one-time-code|current-password|new-password)/.test((el.getAttribute('autocomplete') || '').toLowerCase())) return true;
         if (!(el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|submit|reset|image|checkbox|radio|hidden|file|range|color)$/.test((el.type || '').toLowerCase())))) return false;
+        if (/^(email|search)$/i.test(el.getAttribute('type') || '')) return false;   // "enter your email to reset your password"
         // many sites mark card and code fields only by name, id or label
         var by = [el.name, el.id, el.getAttribute('aria-label'), el.getAttribute('placeholder')].concat([].map.call(el.labels || [], function (l) { return l.innerText; })).join(' ').toLowerCase().replace(/[_-]+/g, ' ');
-        return /passw|passcode|\bpwd\b|\bcv[cv]2?\b|card ?num|\bcc ?num|credit ?card|one ?time ?(code|pass)|\botp\b|\b2fa\b|(verification|security|auth) ?code|\bssn\b|\biban\b|\bpin( code)?\b|private key|recovery phrase|seed phrase|api ?key|secret|пароль|код підтвердження|код подтверждения|номер карт/.test(by);
+        return /passw|passcode|\bpwd\b|\bcv[cv]2?\b|card ?num|\bcc ?num|credit ?card|one ?time ?(code|pass)|\botp\b|\b2fa\b|(verification|security|auth) ?code|\bssn\b|\biban\b|\bpin( code)?\b|private key|recovery phrase|seed phrase|api ?key|\bsecret\b|secret ?key|пароль|код підтвердження|код подтверждения|номер карт/.test(by);
       };
       W.editable = function (el) { return el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && W.role(el) === 'field'); };
       W.name = function (el) {

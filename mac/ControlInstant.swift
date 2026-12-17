@@ -10,9 +10,12 @@ func controlInstant(_ heard: String, screen: ControlScreen?) -> ControlAction? {
   if let a = fixed[low] { return a }
   if let e = spokenElsewhere.first(where: { low.range(of: $0.0, options: .regularExpression) != nil }) { return fixed[e.1] }
   if let rest = without(newTabThen, c) { return place(rest) }                       // "open new tab, docs.new": an address makes its own tab
-  if let rest = after("press", c) { return combo(rest) }
+  if let rest = after("press", c) { return combo(rest) ?? clicking(rest, screen) }   // "press send" is the Send button
+  if let rest = after("hit", c), let key = combo(rest) { return key }
+  if let rest = after("tap", c) { return clicking(rest, screen) }
   // "open Google Chrome" is the app, also on a page with a link of that name. One word ("open news") can be such a link.
   if let rest = without(openVerb, c), let app = appNames[fold(rest)], controlMacApp(app) != nil { return .open(app: app) }
+  if let rest = without(openVerb, c), let name = namedApp(rest) { return .open(app: appNames[fold(name)] ?? name) }
   if let rest = after("open", c), rest.contains(" "), controlMacApp(rest) != nil { return .open(app: rest) }
   if let rest = after("open", c) { return clicking(rest, screen) ?? place(rest) ?? opening(rest) }   // "open pull requests" is the link on this page when there is one
   if let rest = after("click", c) { return clicking(rest, screen) }
@@ -71,7 +74,14 @@ private let fixed: [String: ControlAction] = {
   for p in ["previous tab", "prev tab"] { m[p] = .press("ctrl+shift+tab") }
   for p in ["new tab", "open a new tab", "open new tab"] { m[p] = .press("cmd+t") }
   for p in ["close tab", "close this tab", "close the tab", "close current tab"] { m[p] = .press("cmd+w") }
-  for p in ["copy", "copy it", "copy that", "copy this"] { m[p] = .press("cmd+c") }
+  for p in ["copy", "copy it", "copy that", "copy this", "скопіюй", "скопируй"] { m[p] = .press("cmd+c") }
+  for p in ["встав", "вставити", "вставь"] { m[p] = .press("cmd+v") }
+  for p in ["виділи все", "выдели все", "выдели всё"] { m[p] = .press("cmd+a") }
+  for p in ["undo that", "undo it"] { m[p] = .press("cmd+z") }
+  for p in ["redo that", "redo it"] { m[p] = .press("cmd+shift+z") }
+  for (way, d) in [("down", ControlDirection.down), ("up", .up)] {
+    for p in ["page \(way)", "scroll \(way) a bit", "scroll \(way) a little", "scroll \(way) more", "scroll \(way) again"] { m[p] = .scroll(d) }
+  }
   return m
 }()
 
@@ -89,8 +99,8 @@ func controlTidy(_ heard: String) -> String {
 
 /// Commands in Ukrainian and Russian that need no AI, so they happen at once.
 private let spokenElsewhere: [(String, String)] = [
-  (#"^(?:прокрути|прокрутити|гортай|скроль|листай|пролистай)?\s*(?:сторінку\s+|страницу\s+)?(?:вниз|донизу|нижче|ниже)$"#, "scroll down"),
-  (#"^(?:прокрути|прокрутити|гортай|скроль|листай|пролистай)?\s*(?:сторінку\s+|страницу\s+)?(?:вгору|догори|вверх|вище|выше)$"#, "scroll up"),
+  (#"^(?:прокрути|прокрутити|гортай|скроль|листай|пролистай)?\s*(?:(?:ще|трохи|трошки|еще|ещё|немного|чуть)\s+)*(?:сторінку\s+|страницу\s+)?(?:(?:ще|трохи|трошки|еще|ещё|немного|чуть)\s+)*(?:вниз|донизу|нижче|ниже)$"#, "scroll down"),
+  (#"^(?:прокрути|прокрутити|гортай|скроль|листай|пролистай)?\s*(?:(?:ще|трохи|трошки|еще|ещё|немного|чуть)\s+)*(?:сторінку\s+|страницу\s+)?(?:(?:ще|трохи|трошки|еще|ещё|немного|чуть)\s+)*(?:вгору|догори|вверх|вище|выше)$"#, "scroll up"),
   (#"^(?:повернись|повернутися|вернись|іди|иди)?\s*назад$"#, "go back"), (#"^(?:іди|иди)?\s*впер[её]д$"#, "go forward"),
   (#"^(?:відкр\p{L}*|откр\p{L}*)?\s*нов\p{L}+ вкладк\p{L}+$"#, "new tab"), (#"^закр\p{L}+ (?:цю |эту )?вкладк\p{L}+$"#, "close tab"),
   (#"^(?:наступн|следующ)\p{L}+ вкладк\p{L}+$"#, "next tab"), (#"^(?:попередн|предыдущ)\p{L}+ вкладк\p{L}+$"#, "previous tab"),
@@ -122,6 +132,13 @@ private let appNames: [String: String] = ["хром": "Google Chrome", "гугл
 private func place(_ name: String) -> ControlAction? {
   if case .openURL(let u)? = opening(name) { return .openURL(u) }
   return sites[fold(name)].map { .openURL($0) }
+}
+
+/// "the Notes app", "програму Телеграм": the person said it is an app, so the rest is its name.
+private func namedApp(_ s: String) -> String? {
+  let t = s.replacingOccurrences(of: #"^(?:the\s+)?(?=.+\s+(?:app|application)$)|\s+(?:app|application)$|^(?:застосунок|програму|додаток|приложение|программу)\s+"#,
+                                 with: "", options: [.regularExpression, .caseInsensitive])
+  return t == s || t.isEmpty || t.lowercased() == "the" ? nil : t
 }
 
 // MARK: cleaning
@@ -250,7 +267,7 @@ private func opening(_ raw: String) -> ControlAction? {
   guard !r.isEmpty else { return nil }
   let lower = r.lowercased()
   if (lower.hasPrefix("http://") || lower.hasPrefix("https://")) && !r.contains(where: \.isWhitespace) { return .openURL(r) }
-  let spoken = r.replacingOccurrences(of: " dot ", with: ".", options: .caseInsensitive)
+  let spoken = r.replacingOccurrences(of: " dot ", with: ".", options: .caseInsensitive).replacingOccurrences(of: " slash ", with: "/", options: .caseInsensitive)
   if spoken.range(of: #"^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}(/\S*)?$"#, options: .regularExpression) != nil {
     let tld = spoken.split(separator: "/")[0].split(separator: ".").last!.lowercased()
     return notFiles.contains(tld) ? nil : .openURL("https://" + spoken)

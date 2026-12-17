@@ -342,7 +342,8 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     private static let requests = #"^\W*(?:(?:please|now|and|then|ok|okay|так|а|і|тепер|теперь|и)\W+)*(?:open|go|new|search|find|look|show|play|close|stop|docs|відкр|знайд|перейд|покаж|пошук|нов|закр|стоп|зупин|проклад|додай|откр|найд|пока|добав)"#
 
     private func micPressed() {
-        if mic.live {   // done talking: use what was said so far
+        if mic.live {   // done talking: hear the rest, then act on it
+            if ear.hasSpeech { handsFree = false; return ear.finish() }
             let t = field.stringValue
             handsFree = false; mute(); field.stringValue = ""
             if !t.isEmpty { turn(t) }
@@ -391,12 +392,14 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         let w = t.lowercased().split { !$0.isLetter && $0 != "'" }.joined(separator: " ")
         if isAsking, ControlPanel.yesWords.contains(w) { return reply(true) }
         if isAsking, ControlPanel.noWords.contains(w) || ControlPanel.stopWords.contains(w) { return reply(false) }
-        guard ControlPanel.stopWords.contains(w) else { return run(t) }   // a question that is still open is dropped: nothing is done without a yes
+        if isAsking, ControlPanel.vagueWords.contains(w) { return listen() }   // too casual for a yes: the question stays
+        guard ControlPanel.stopWords.contains(w) || (isRunning && w == "cancel") else { return run(t) }   // a question that is still open is dropped: nothing is done without a yes
         if isRunning { cancel(); return listen() }
         handsFree = false; add(L("control.paused"), Theme.text2)
     }
     private static let yesWords: Set<String> = ["yes", "yeah", "yep", "yes please", "yes do it", "do it", "yes send it", "так", "так так", "так давай", "так роби", "так відправ", "так надішли", "да", "да да", "да отправь", "да давай", "ja", "oui", "sí"]
     private static let noWords: Set<String> = ["no", "nope", "no thanks", "cancel", "don't", "ні", "не треба", "скасуй", "нет", "не надо", "nee", "nein", "non"]
+    private static let vagueWords: Set<String> = ["ok", "okay", "sure", "alright", "all right", "fine", "si", "добре", "гаразд", "давай", "ага", "угу", "хорошо", "ладно"]
     private static let stopWords: Set<String> = ["stop", "stop listening", "never mind", "стоп", "зупинись", "досить", "годі", "хватит", "остановись", "stopp"]
     private func deaf(_ d: ControlDeaf) {
         mute(); field.stringValue = ""
@@ -422,7 +425,10 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
                 if !e.isARepeat { if self.isHidden { self.open() } else { self.micPressed() } }
                 return nil
             }
-            if e.keyCode == 53, self.isRunning || self.mic.live { self.stopAll(); return nil }
+            if e.keyCode == 53, self.isRunning || self.mic.live {
+                let ours = self.isRunning || self.field.currentEditor() != nil   // else the page's own dialog gets it too
+                self.stopAll(); return ours ? nil : e
+            }
             return e
         }
     }

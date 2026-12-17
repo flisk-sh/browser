@@ -236,10 +236,11 @@ struct ControlModel: ControlPlanner {
       switch e.code {
       case .timedOut: throw ControlError(Text.timeout)
       case .cancelled: throw ControlError(Text.unreadable)
-      default: throw ControlError(Text.offline)
+      default:
+        if ["localhost", "127.0.0.1"].contains(config.baseURL.host ?? "") { throw ControlError("Ollama is not answering on this Mac. Start it and try again.") }
+        throw ControlError(Text.offline)
       }
     } catch {
-      if ["localhost", "127.0.0.1"].contains(config.baseURL.host ?? "") { throw ControlError("Ollama is not answering on this Mac. Start it and try again.") }
       throw ControlError(Text.offline)
     }
   }
