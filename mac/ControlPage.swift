@@ -177,6 +177,7 @@ enum ControlScript {
 final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Sendable {
     private weak var app: App?
     private weak var readTab: Tab?            // the tab the last read came from: never act on another one
+    private var outside: URL?                 // the Mac app this request opened
     private var opened: URL?                  // the last address this request opened, which may have led somewhere else
     private var names: [Int: String] = [:]    // the full names behind the shortened labels
     private static var nextID = 1             // ids are not reused by a later page, so an old id cannot hit a new element
@@ -213,30 +214,39 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
 
     // MARK: act
 
-    func run(_ action: ControlAction, on screen: ControlScreen) async throws { try await act(action) }
+    func run(_ action: ControlAction, on screen: ControlScreen) async throws -> String? { try await act(action) }
 
-    @MainActor private func act(_ action: ControlAction) async throws {
+    @MainActor private func act(_ action: ControlAction) async throws -> String? {
         guard let app = app, let tab = readTab, app.tabs.indices.contains(app.cur), app.tab === tab else { throw ControlError("You moved to another tab, so I stopped.") }
+        if outside != nil {   // what follows was meant for the other app, not for this page
+            switch action { case .click, .type, .scroll, .press: throw ControlError("That app is outside this browser, so I can only open it or an address in it."); default: break }
+        }
         switch action {
-        case .say, .done: return
+        case .say, .done: break
         case .click(let id): try await page(tab, ["op": "click", "id": id, "name": names[id] ?? ""])
         case .type(let text, let into):
             app.window.makeFirstResponder(tab.web)
             try await page(tab, ["op": "type", "id": into ?? 0, "name": into.flatMap { names[$0] } ?? "", "text": text])
         case .scroll(let d): try await page(tab, ["op": "scroll", "dir": d.rawValue])
         case .press(let combo): try press(combo, app, tab)
-        case .open(let name): if let s = controlAddress(name), let u = URL(string: s) { try go(u, app) } else { open(name, app) }
+        case .open(let name): if let s = controlAddress(name), let u = URL(string: s) { return try await go(u, app) } else { return try await open(name, app) }
         case .openURL(let s):
             guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { throw ControlError("That link does not work.") }
-            try go(u, app)
+            return try await go(u, app)
         }
+        return nil
     }
 
     /// A model that opens the same page again has to use what is on it.
-    @MainActor private func go(_ u: URL, _ app: App) throws {
+    @MainActor private func go(_ u: URL, _ app: App) async throws -> String? {
+        if let other = outside, ControlPage.opensLinks(other) {   // "open Chrome and go to github.com"
+            do { try await ControlPage.launch(other, u) } catch { throw ControlError("I could not open that in \(ControlPage.title(other)).") }
+            return "Opened \(u.host ?? "the link") in \(ControlPage.title(other))."
+        }
         func key(_ x: URL?) -> String { (x?.host ?? "") + (x?.path ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "?" + (x?.query ?? "") }
         if key(app.tab.web.url) == key(u) || opened == u { throw ControlError("That page is open already. Use what is on it.") }
         opened = u; app.addTab(url: u)
+        return nil
     }
 
     /// The step in a few words for the panel's log, or nil when there is nothing to show.
@@ -274,15 +284,31 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
         }
     }
 
-    /// An open tab with that name, else a web search for it.
-    @MainActor private func open(_ name: String, _ app: App) {
+    /// Opens an app, and an address in it. Replaced by the self-test.
+    static var launch: (URL, URL?) async throws -> Void = { app, link in
+        let c = NSWorkspace.OpenConfiguration()
+        if let link = link { _ = try await NSWorkspace.shared.open([link], withApplicationAt: app, configuration: c) } else { _ = try await NSWorkspace.shared.openApplication(at: app, configuration: c) }
+    }
+    static var opensLinks: (URL) -> Bool = { app in
+        NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://flisk.si")!).contains { $0.standardizedFileURL == app.standardizedFileURL }
+    }
+    private static func title(_ app: URL) -> String { app.deletingPathExtension().lastPathComponent }
+
+    /// An open tab with that name, else the app on this Mac, else a web search. Says which, because "Opened" would hide a search.
+    @MainActor private func open(_ name: String, _ app: App) async throws -> String? {
         let q = name.lowercased()
         func hit(_ t: Tab) -> Bool {
             let host = URL(string: app.tabURL(t))?.host?.lowercased() ?? ""
             return t.title.lowercased().contains(q) || host.split(separator: ".").contains { $0 == q.replacingOccurrences(of: " ", with: "") }
         }
-        if let t = app.visible.first(where: { hit($0) && $0 !== app.tab }), let i = app.idx(t.id) { app.show(i) }
-        else { app.addTab(url: searchURL(name)) }
+        if let t = app.visible.first(where: { hit($0) && $0 !== app.tab }), let i = app.idx(t.id) { app.show(i); return nil }
+        if let mac = controlMacApp(name) {
+            do { try await ControlPage.launch(mac, nil) } catch { throw ControlError("I could not open \(ControlPage.title(mac)).") }
+            outside = mac
+            return "Opened \(ControlPage.title(mac))."
+        }
+        app.addTab(url: searchURL(name))
+        return "Searched the web for \"\(name)\"."
     }
 
     // MARK: keys

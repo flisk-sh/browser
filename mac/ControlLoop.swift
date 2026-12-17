@@ -46,6 +46,7 @@ actor ControlLoop {
     var last: ControlAction?
     var streak = 0
     var checkedDone = false         // asked once more after a page was opened and the model said done
+    var did: String?                // what the last action really did, when the runner says so
     var dirty = false               // the screen may have changed since `cur` was read
   }
 
@@ -63,7 +64,7 @@ actor ControlLoop {
     if let a = controlInstant(request, screen: screen) {
       switch await runBatch([a], seen: screen, request: request, st: &st, instant: true) {
       case .end(let e): return e
-      case .completed: return .finished(summary(a, screen))
+      case .completed: return .finished(st.did ?? summary(a, screen))
       case .more(let s): if let s { screen = s }   // the screen moved on: let the model plan it
       }
     }
@@ -111,12 +112,12 @@ actor ControlLoop {
           let now = appMayChange ? nil : await freshRead()   // a click counts only when it led to another page
           if appMayChange || (now != nil && now?.bundleID != seen.bundleID) {
             st.checkedDone = true
-            st.history.append(ControlStep(action: action, result: "The new page is open now. Do what is left of the request. If nothing is left, say done."))
+            st.history.append(ControlStep(action: action, result: (st.did ?? "The new page is open now.") + " Do what is left of the request. If nothing is left, say done."))
             return .more(nil)
           }
         }
         // The answer the person should see and hear is the said text, not a bare "Answered.".
-        st.history.append(ControlStep(action: action, result: "ok")); return .end(.finished(lastSaid ?? t))
+        st.history.append(ControlStep(action: action, result: "ok")); return .end(.finished(lastSaid ?? st.did ?? t))   // never "Opened X" for a search
       default: break
       }
       touchedMac = true
@@ -184,8 +185,9 @@ actor ControlLoop {
       onEvent(.acting(action))
       st.last = action; st.streak = streak; st.actionCount += 1
       do {
-        try await runner.run(action, on: st.cur)
-        st.history.append(ControlStep(action: action, result: "ok"))
+        st.did = nil
+        st.did = try await runner.run(action, on: st.cur)
+        st.history.append(ControlStep(action: action, result: st.did ?? "ok"))
       } catch {
         if Task.isCancelled { return .end(.stopped) }
         let why = (error as? ControlError)?.message ?? "That did not work."

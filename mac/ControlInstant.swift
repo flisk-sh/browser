@@ -9,6 +9,8 @@ func controlInstant(_ heard: String, screen: ControlScreen?) -> ControlAction? {
   let c = collapse(cleanTail(s))
   if let a = fixed[c.lowercased()] { return a }
   if let rest = after("press", c) { return combo(rest) }
+  // "open Google Chrome" is the app, also on a page with a link of that name. One word ("open news") can be such a link.
+  if let rest = after("open", c), rest.contains(" "), controlMacApp(rest) != nil { return .open(app: rest) }
   if let rest = after("open", c) { return clicking(rest, screen) ?? opening(rest) }   // "open pull requests" is the link on this page when there is one
   if let rest = after("click", c) { return clicking(rest, screen) }
   return nil
@@ -16,6 +18,25 @@ func controlInstant(_ heard: String, screen: ControlScreen?) -> ControlAction? {
 
 /// The web address in "maps.google.com" or "flisk dot si", or nil when it is not one.
 func controlAddress(_ s: String) -> String? { if case .openURL(let u)? = opening(s) { return u } else { return nil } }
+
+/// The app on this Mac with that name: the whole name ("Google Chrome"), or its last words when only one app fits ("Chrome").
+func controlMacApp(_ name: String) -> URL? {
+  var want = fold(name)
+  for tail in [" app", ".app"] where want.hasSuffix(tail) { want = String(want.dropLast(4)) }
+  guard want.count > 1 else { return nil }
+  let all = controlMacApps().filter { $0.standardizedFileURL != Bundle.main.bundleURL.standardizedFileURL }
+  // Also the name in the person's own language, such as "Нотатки" for Notes.
+  func names(_ u: URL) -> [String] { [u.lastPathComponent, FileManager.default.displayName(atPath: u.path)].map { fold($0.hasSuffix(".app") ? String($0.dropLast(4)) : $0) } }
+  if let exact = all.first(where: { names($0).contains(want) }) { return exact }
+  let ends = all.filter { names($0).contains { $0.hasSuffix(" " + want) } }
+  return ends.count == 1 ? ends[0] : nil
+}
+/// Replaced by the self-test, so it does not depend on what is installed.
+nonisolated(unsafe) var controlMacApps: () -> [URL] = {
+  ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities", NSHomeDirectory() + "/Applications"].flatMap { dir in
+    ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".app") }.map { URL(fileURLWithPath: dir).appendingPathComponent($0) }
+  }
+}
 
 /// A complete simple command: nothing more needs to be said.
 func controlIsWhole(_ heard: String) -> Bool { fixed[collapse(cleanTail(stripLead(heard))).lowercased()] != nil }

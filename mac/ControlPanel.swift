@@ -185,7 +185,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
             field.centerYAnchor.constraint(equalTo: box.centerYAnchor),
         ])
         setAccessibilityRole(.group); setAccessibilityLabel(L("control.title"))
-        add(L(app.isPrivate ? "control.private_mic" : "control.hello"), Theme.text2)
+        add(app.isPrivate ? L("control.private_mic") : L("control.hello", ["ai": ControlAI.chosen.title]), Theme.text2)
         watchKeys()
     }
     required init?(coder: NSCoder) { fatalError() }

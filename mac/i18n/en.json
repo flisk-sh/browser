@@ -679,7 +679,7 @@
  "control.stop": "Stop",
  "control.placeholder": "Say it or type it",
  "control.listening": "Listening. Just talk.",
- "control.hello": "Just talk. Try \"scroll down\", \"click\" and a name on the page, or \"open github.com\". Say \"stop\" when you are done. What you say goes to Flisk to become words, and the sound is not kept. For bigger requests, your words and the text of the open page go to Flisk's free AI. The gear changes that.",
+ "control.hello": "Just talk. Try \"scroll down\", \"click\" and a name on the page, or \"open github.com\". Say \"stop\" when you are done. What you say goes to Flisk to become words, and the sound is not kept. For bigger requests, your words and the text of the open page go to the AI you picked: {ai}. The gear changes that.",
  "control.yes": "Yes",
  "control.no": "No",
  "control.thinking": "Thinking...",

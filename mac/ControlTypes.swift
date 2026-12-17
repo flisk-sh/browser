@@ -55,7 +55,10 @@ struct ControlStep: Sendable, Equatable {
 
 protocol ControlScreenReader: Sendable { func read() async throws -> ControlScreen }
 /// Runs one action against the elements of the most recent read(). Throws ControlError with a plain message.
-protocol ControlActionRunner: Sendable { func run(_ action: ControlAction, on screen: ControlScreen) async throws }
+protocol ControlActionRunner: Sendable {
+  /// Returns what really happened when the action alone does not tell, such as a web search instead of an app.
+  func run(_ action: ControlAction, on screen: ControlScreen) async throws -> String?
+}
 protocol ControlPlanner: Sendable { func next(request: String, screen: ControlScreen, history: [ControlStep]) async throws -> [ControlAction] }
 
 enum ControlEvent: Sendable, Equatable {

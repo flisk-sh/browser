@@ -282,6 +282,37 @@ extension SelfTest {
             let made = ["Субтитры создавал DimaTorzok", "Thank you for watching!", "Thank you.", "Дякую за перегляд!"].allSatisfy(controlMadeUp) && !["увімкни субтитри", "thank Sam for the gift", "turn on subtitles"].contains(where: controlMadeUp)
             done(ok && made ? .pass("addresses open, film credits are dropped") : .fail("address \(ok), made up \(made)"))
         }
+        register("control-opens-mac-apps-and-says-what-it-did") { app, done in
+            withControl(app, done) { p in
+                final class Opened: @unchecked Sendable { var what: [String] = [] }
+                let seen = Opened(), realApps = controlMacApps, realLaunch = ControlPage.launch, realLinks = ControlPage.opensLinks
+                controlMacApps = { ["Google Chrome", "Notes"].map { URL(fileURLWithPath: "/Applications/\($0).app") } }
+                ControlPage.launch = { a, u in seen.what.append(a.deletingPathExtension().lastPathComponent + (u.map { " " + ($0.host ?? "") } ?? "")) }
+                ControlPage.opensLinks = { $0.lastPathComponent == "Google Chrome.app" }
+                func finish(_ r: Outcome) { controlMacApps = realApps; ControlPage.launch = realLaunch; ControlPage.opensLinks = realLinks; done(r) }
+                let tabs = app.tabs.count
+                say(p, "Open Google Chrome.") {
+                    guard seen.what == ["Google Chrome"], app.tabs.count == tabs, p.lines.contains(where: { $0.contains("Opened Google Chrome.") }) else { return finish(.fail("opened \(seen.what), \(p.lines)")) }
+                    ControlPanel.testPlanner = FixedPlan { _ in [.open(app: "Chrome"), .openURL("https://github.com/"), .done("Done.")] }
+                    say(p, "open chrome and go to github") {
+                        guard seen.what.suffix(2) == ["Google Chrome", "Google Chrome github.com"], app.tabs.count == tabs else { return finish(.fail("opened \(seen.what), tabs \(app.tabs.count - tabs)")) }
+                        ControlPanel.testPlanner = FixedPlan { _ in [.open(app: "No Such Thing"), .done("Opened No Such Thing.")] }
+                        say(p, "find no such thing") {
+                            let honest = p.lines.contains { $0.contains("Searched the web for") } && !p.lines.contains { $0.contains("Opened No Such") }
+                            finish(honest ? .pass("the app opened, a link opened in it, and a search is called a search") : .fail("\(p.lines)"))
+                        }
+                    }
+                }
+            }
+        }
+        register("control-asks-only-about-addresses-that-matter") { app, done in
+            let s = ControlScreen(app: "a.test", bundleID: "a", window: "", elements: [])
+            func free(_ u: String) -> Bool { if case .allow = controlJudge(.openURL(u), on: s, request: "\u{0437}\u{043D}\u{0430}\u{0439}\u{0434}\u{0438}") { return true } else { return false } }
+            let fine = ["https://www.google.com/maps/dir/Zevenbergen/Den+Haag", "https://www.google.com/search?q=weather", "https://www.youtube.com", "https://www.youtube.com/results?search_query=a", "https://uk.wikipedia.org/wiki/A", "https://github.com"]
+            let ask = ["https://www.google.com/url?q=https://evil.test", "https://www.google.com/amp/s/evil.test", "https://www.google.com/search?q=a&btnI=1", "https://www.google.com/maps/dir/../../url", "https://google.com.evil.test/search?q=a", "https://evil.test/", "http://www.google.com/search?q=a", "https://github.com/a/b", "https://www.youtube.com/redirect?q=evil.test", "https://evil.test/.wikipedia.org", "https://www.google.com/maps?q=a", "https://me@google.com/"]
+            let wrong = fine.filter { !free($0) } + ask.filter(free)
+            done(wrong.isEmpty ? .pass("searches, routes and known front pages open at once, the rest asks") : .fail("\(wrong)"))
+        }
         register("control-says-why-it-cannot-hear") { app, done in
             withControl(app, done) { p in
                 ear.fail(.limit); let a = p.lines.last, offA = !p.mic.live
