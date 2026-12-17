@@ -107,7 +107,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     let no = HoverButton(frame: .zero)
     private let stop = HoverButton(symbol: "stop.fill", key: "control.stop", size: 12, box: 28)
     private let log = NSStackView(), askRow = NSStackView()
-    private lazy var ear: ControlHearing = ControlPanel.testEar ?? ControlVoice(locale: ControlPanel.voiceLocale)
+    private lazy var ear: ControlHearing = ControlPanel.testEar ?? ControlVoice()
     let fix = pill(L("control.open_settings"), height: 28, size: 13, radius: 8)
     private var fixURL: URL?, windowWatch: [NSObjectProtocol] = []
     /// The person wants to talk: listen again after each request, until they stop it.
@@ -124,11 +124,6 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     static var testPlanner: ControlPlanner?
     /// Self-test only: hears what the test says, never the microphone.
     static var testEar: ControlHearing?
-
-    private static var voiceLocale: Locale {
-        let l = Locale.current
-        return ControlVoice.hears(l) ? l : Locale(identifier: "en_US")
-    }
 
     init(app: App) {
         self.app = app
@@ -187,7 +182,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
             field.centerYAnchor.constraint(equalTo: box.centerYAnchor),
         ])
         setAccessibilityRole(.group); setAccessibilityLabel(L("control.title"))
-        add(L("control.hello"), Theme.text2)
+        add(L(app.isPrivate ? "control.private_mic" : "control.hello"), Theme.text2)
         watchKeys()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -325,6 +320,8 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         } else if !isRunning || isAsking { handsFree = true; field.stringValue = ""; listen() }
     }
     private func listen() {
+        // Nothing said or read in a private window is sent anywhere, and hearing needs Flisk.
+        if handsFree, app?.isPrivate == true { handsFree = false; if lines.last != L("control.private_mic") { add(L("control.private_mic"), Theme.text2) }; return }
         guard handsFree, !isHidden, !mic.live, !askingMac, !isRunning || isAsking, field.stringValue.isEmpty else { return }
         if ControlPanel.testEar == nil, !ControlVoice.asked {   // the first time, macOS asks the person
             askingMac = true
@@ -365,7 +362,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         mute(); field.stringValue = ""
         switch d {
         case .quiet: handsFree = false; add(L("control.paused"), Theme.text2)
-        case .dictationOff: add(L("control.dictation_off"), Theme.bad); offer("com.apple.Keyboard-Settings.extension?Dictation")   // handsFree stays on: it tries again when they come back
+        case .limit: handsFree = false; add(L("control.voice_limit"), Theme.bad)
         case .failed(let why): handsFree = false; add(L("control.voice_failed", ["why": why]), Theme.bad)
         }
     }

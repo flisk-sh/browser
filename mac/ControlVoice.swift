@@ -1,35 +1,10 @@
-// Hears the person, for Control. From flisk-sh/control (Sources/TalkMac/Listener.swift). Apple's on-device recognizer only: if the language is not downloaded we say so, we never
-// fall back to Apple's servers. Audio stays in memory and is never written to disk.
+// Hears the person, for Control. Also in flisk-sh/control (Sources/TalkCore/Hearing.swift and Sources/TalkMac/Listener.swift).
+// This Mac finds where somebody speaks. Only those pieces go to Flisk inference, which turns them into words and does not keep them.
+// Nothing is written to disk, and no Apple speech service or setting is used.
 import AVFoundation
-import Speech
-
-/// Turns whatever the microphone gives (and gives later, after a device change) into 16 kHz mono for the recognizer.
-private final class Feeder: @unchecked Sendable {
-  private let request: SFSpeechAudioBufferRecognitionRequest
-  private let target = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
-  private let lock = NSLock()
-  private var converter: AVAudioConverter?
-  init(_ r: SFSpeechAudioBufferRecognitionRequest) { request = r }
-
-  func setInput(_ f: AVAudioFormat) { lock.lock(); converter = AVAudioConverter(from: f, to: target); lock.unlock() }
-
-  func feed(_ buf: AVAudioPCMBuffer) {
-    lock.lock(); let c = converter; lock.unlock()
-    guard let c, c.inputFormat == buf.format else { return }
-    let cap = AVAudioFrameCount(Double(buf.frameLength) * 16_000 / buf.format.sampleRate) + 32
-    guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: cap) else { return }
-    var given = false
-    var err: NSError?
-    c.convert(to: out, error: &err) { _, status in
-      if given { status.pointee = .noDataNow; return nil }
-      given = true; status.pointee = .haveData; return buf
-    }
-    if err == nil, out.frameLength > 0 { request.append(out) }
-  }
-}
 
 /// Why listening ended without words.
-enum ControlDeaf: Equatable { case quiet, dictationOff, failed(String) }
+enum ControlDeaf: Equatable, Error { case quiet, limit, failed(String) }
 
 /// What the panel needs from something that hears. The self-test puts words in without a microphone.
 @MainActor protocol ControlHearing: AnyObject {
@@ -37,117 +12,193 @@ enum ControlDeaf: Equatable { case quiet, dictationOff, failed(String) }
   func cancel()
 }
 
-/// Knows when the person is done: they said something and then paused. Says so too when nobody speaks for a while.
-@MainActor final class ControlTurn {
-  private let pause: TimeInterval, quick: TimeInterval, patience: TimeInterval
-  private let done: @MainActor (String) -> Void, quiet: @MainActor () -> Void
-  private var last = "", timer: DispatchWorkItem?
-  /// quick: the shorter pause after a complete simple command such as "scroll down".
-  init(pause: TimeInterval = 0.9, quick: TimeInterval = 0.4, patience: TimeInterval = 20, done: @escaping @MainActor (String) -> Void, quiet: @escaping @MainActor () -> Void) {
-    self.pause = pause; self.quick = quick; self.patience = patience; self.done = done; self.quiet = quiet
-    arm(patience) { quiet() }
+/// Finds speech in 16 kHz sound and says when to ask for its words. Silence never leaves this type.
+struct ControlEars {
+  static let rate = 16_000
+  private static let frame = 320                // 20 ms
+  private(set) var clip: [Int16] = []           // the speech so far, from just before its first sound
+  private(set) var silence = 0.0                // seconds since the last voice
+  private(set) var covered = false              // the last piece sent holds everything said
+  private(set) var full = false
+  private(set) var peak = 0.0
+  private var rest: [Int16] = [], before: [Int16] = []
+  private var floor = 0.0, calm = 0, run = 0, voiced = 0, asked = 0
+  var talking: Bool { !clip.isEmpty }
+
+  /// True when the clip should be sent now.
+  mutating func take(_ s: [Int16]) -> Bool {
+    rest += s
+    var send = false, at = 0
+    while rest.count - at >= Self.frame { if step(rest[at..<at + Self.frame]) { send = true }; at += Self.frame }
+    rest.removeFirst(at)
+    return send
   }
-  func heard(_ t: String) {
-    let t = t.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !t.isEmpty, t != last else { return }
-    last = t; arm(controlIsWhole(t) ? quick : pause) { [weak self] in self?.finish() }
+  mutating func clear() { clip = []; before = []; silence = 0; covered = false; full = false; run = 0; voiced = 0; asked = 0 }
+
+  private mutating func step(_ f: ArraySlice<Int16>) -> Bool {
+    let level = (f.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(Self.frame)).squareRoot()
+    peak = max(peak, level)
+    // How loud the room is: the quietest of the first moments, then it follows slowly.
+    if calm < 10 { if level >= 1 { floor = calm == 0 ? min(level, 300) : min(floor, level); calm += 1 } }
+    else if level < floor { floor = floor * 0.8 + level * 0.2 }
+    else { floor = min(1500, floor * 1.002 + 0.02) }
+    let loud = level > max(floor * 3, 90)
+    run = loud ? run + 1 : 0
+    if !talking {
+      before += f
+      if before.count > Self.rate * 2 / 5 { before.removeFirst(Self.frame) }
+      if run >= 3 { clip = before; voiced = run; silence = 0 }
+      return false
+    }
+    if full { return false }
+    clip += f
+    if loud { voiced += 1 }
+    if run >= 2 { silence = 0; covered = false } else { silence += 0.02 }
+    if clip.count >= Self.rate * 14 { full = true; covered = true; return true }
+    if silence >= 0.3, !covered {
+      if voiced < 8 { if silence >= 0.6 { clear() }; return false }   // a click or a knock
+      covered = true; asked = clip.count; return true
+    }
+    // While they talk: first after a second, then less and less often.
+    if run >= 2, voiced >= 8, clip.count >= max(asked + Self.rate * 6 / 5, asked * 3 / 2) { asked = clip.count; return true }
+    return false
   }
-  func finish() { end(); if last.isEmpty { quiet() } else { done(last) } }
-  func end() { timer?.cancel(); timer = nil }
-  private func arm(_ s: TimeInterval, _ f: @escaping @MainActor () -> Void) {
-    timer?.cancel()
-    let w = DispatchWorkItem { MainActor.assumeIsolated { f() } }
-    timer = w; DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
+}
+
+/// Plain 16 kHz mono 16 bit WAV, the one format Flisk takes.
+func controlWav(_ s: [Int16]) -> Data {
+  func le<T: FixedWidthInteger>(_ v: T) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
+  let sound = s.withUnsafeBytes { Data($0) }, n = UInt32(sound.count), rate = UInt32(ControlEars.rate)
+  var d = Data("RIFF".utf8) + le(36 + n) + Data("WAVEfmt ".utf8) + le(UInt32(16)) + le(UInt16(1)) + le(UInt16(1))
+  d += le(rate) + le(rate * 2) + le(UInt16(2)) + le(UInt16(16)) + Data("data".utf8) + le(n)
+  return d + sound
+}
+
+/// Turns sound into words while the person talks, and says when they are done. The clock is the sound itself, so tests need no waiting.
+@MainActor final class ControlHearer {
+  private let ask: @Sendable (Data) async throws -> String
+  private let onPartial: @MainActor (String) -> Void, onTurn: @MainActor (String) -> Void, onDeaf: @MainActor (ControlDeaf) -> Void
+  private var ears = ControlEars()
+  private var time = 0.0, sent = 0, shown = 0, words = "", over = false
+  static let patience = 20.0
+
+  init(ask: @escaping @Sendable (Data) async throws -> String, onPartial: @escaping @MainActor (String) -> Void,
+       onTurn: @escaping @MainActor (String) -> Void, onDeaf: @escaping @MainActor (ControlDeaf) -> Void) {
+    self.ask = ask; self.onPartial = onPartial; self.onTurn = onTurn; self.onDeaf = onDeaf
+  }
+  func end() { over = true }
+
+  func take(_ s: [Int16]) {
+    guard !over else { return }
+    time += Double(s.count) / Double(ControlEars.rate)
+    if ears.take(s) {
+      sent += 1
+      let n = sent, ask = ask, sound = controlWav(ears.clip)
+      Task { [weak self] in
+        do { let t = try await ask(sound); self?.answered(n, t.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        catch { self?.failed(n, error as? ControlDeaf ?? .failed(error.localizedDescription)) }
+      }
+    }
+    settle()
+  }
+
+  private func answered(_ n: Int, _ t: String) {
+    guard !over, n > shown else { return }      // an older piece that came late
+    shown = n
+    if !t.isEmpty { words = t; onPartial(t) } else if n == sent, ears.covered { words = ""; ears.clear() }   // it was not speech
+    settle()
+  }
+  private func failed(_ n: Int, _ why: ControlDeaf) {
+    guard !over, n > shown else { return }
+    if why == .limit || (n == sent && ears.covered) { end(); onDeaf(why) }   // a later piece will bring the words of one lost on the way
+  }
+  private func settle() {
+    guard !over else { return }
+    if shown == sent, !words.isEmpty, ears.covered, ears.full || ears.silence >= (controlIsWhole(words) ? 0.4 : 0.9) { end(); return onTurn(words) }
+    if time > 3, ears.peak < 1 { end(); return onDeaf(.failed(L("control.no_sound"))) }
+    if time > Self.patience, words.isEmpty, shown == sent { end(); onDeaf(.quiet) }
+  }
+}
+
+/// Speech to text on Flisk inference: no key, no account.
+func controlFliskWords(_ url: URL = ControlModelConfig.fliskGuestURL.appendingPathComponent("transcribe")) -> @Sendable (Data) async throws -> String {
+  { sound in
+    var r = URLRequest(url: url, timeoutInterval: 15)
+    r.httpMethod = "POST"; r.setValue("audio/wav", forHTTPHeaderField: "content-type"); r.httpBody = sound
+    let (data, res) = try await controlVoiceSession.data(for: r)
+    let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    if (res as? HTTPURLResponse)?.statusCode == 200, let t = body?["text"] as? String { return t }
+    let code = (body?["error"] as? [String: Any])?["code"] as? String ?? ""
+    throw code.hasSuffix("daily_limit") ? ControlDeaf.limit : ControlDeaf.failed(L("control.voice_busy"))
+  }
+}
+private let controlVoiceSession = URLSession(configuration: .ephemeral)
+
+/// Turns whatever the microphone gives (and gives later, after a device change) into 16 kHz mono.
+private final class Feeder: @unchecked Sendable {
+  private let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Double(ControlEars.rate), channels: 1, interleaved: true)!
+  private let out: @Sendable ([Int16]) -> Void
+  private let lock = NSLock()
+  private var converter: AVAudioConverter?
+  init(_ out: @escaping @Sendable ([Int16]) -> Void) { self.out = out }
+
+  func setInput(_ f: AVAudioFormat) { lock.lock(); converter = AVAudioConverter(from: f, to: target); lock.unlock() }
+
+  func feed(_ buf: AVAudioPCMBuffer) {
+    lock.lock(); let c = converter; lock.unlock()
+    guard let c, c.inputFormat == buf.format else { return }
+    let cap = AVAudioFrameCount(Double(buf.frameLength) * target.sampleRate / buf.format.sampleRate) + 32
+    guard let o = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: cap) else { return }
+    var given = false
+    var err: NSError?
+    c.convert(to: o, error: &err) { _, status in
+      if given { status.pointee = .noDataNow; return nil }
+      given = true; status.pointee = .haveData; return buf
+    }
+    if err == nil, o.frameLength > 0, let p = o.int16ChannelData { out(Array(UnsafeBufferPointer(start: p[0], count: Int(o.frameLength)))) }
   }
 }
 
 @MainActor
 final class ControlVoice: ControlHearing {
-  private let locale: Locale
   private var engine: AVAudioEngine?
-  private var request: SFSpeechAudioBufferRecognitionRequest?
-  private var task: SFSpeechRecognitionTask?
   private var feeder: Feeder?
   private var observer: NSObjectProtocol?
-  private var generation = 0
-  private var turn: ControlTurn?
-  private var onPartial: (@MainActor (String) -> Void)?, onDeaf: (@MainActor (ControlDeaf) -> Void)?
-
-  init(locale: Locale) { self.locale = locale }
+  private var hearer: ControlHearer?
 
   func start(onPartial: @escaping @MainActor (String) -> Void, onTurn: @escaping @MainActor (String) -> Void, onDeaf: @escaping @MainActor (ControlDeaf) -> Void) throws {
     cancel()                                    // a second start() begins again cleanly
-    guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
-      throw ControlError("Speech recognition is off. Turn it on in System Settings > Privacy & Security > Speech Recognition.")
-    }
-    guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-      throw ControlError("The microphone is off. Turn it on in System Settings > Privacy & Security > Microphone.")
-    }
-    let language = locale.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
-    guard let recognizer = SFSpeechRecognizer(locale: locale) else { throw ControlError("I cannot hear \(language) yet.") }
-    guard recognizer.supportsOnDeviceRecognition else {
-      throw ControlError("\(language) is not on this Mac yet. Add it in System Settings > Keyboard > Dictation and wait for the download. I never send your voice to Apple.")
-    }
-    guard recognizer.isAvailable else { throw ControlError("Speech recognition is not ready. Try again in a moment.") }
-
-    let req = SFSpeechAudioBufferRecognitionRequest()
-    req.requiresOnDeviceRecognition = true      // always
-    req.shouldReportPartialResults = true
-    req.taskHint = .dictation
-    req.addsPunctuation = true
-    let feeder = Feeder(req)
-
+    guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { throw ControlError(L("control.mic_off")) }
+    let h = ControlHearer(ask: controlFliskWords(), onPartial: onPartial,
+                          onTurn: { [weak self] t in self?.cancel(); onTurn(t) }, onDeaf: { [weak self] d in self?.cancel(); onDeaf(d) })
+    let feeder = Feeder { [weak h] s in DispatchQueue.main.async { MainActor.assumeIsolated { h?.take(s) } } }
     let engine = AVAudioEngine()
     let format = engine.inputNode.outputFormat(forBus: 0)
-    guard format.sampleRate > 0, format.channelCount > 0 else { throw ControlError("I cannot find a microphone.") }
+    guard format.sampleRate > 0, format.channelCount > 0 else { throw ControlError(L("control.no_mic")) }
     feeder.setInput(format)
     Self.installTap(engine, format, feeder)
     engine.prepare()
     do { try engine.start() } catch {
       engine.inputNode.removeTap(onBus: 0)
-      throw ControlError("I could not start the microphone.")
+      throw ControlError(L("control.no_mic"))
     }
-
-    generation += 1
-    let gen = generation
-    self.onPartial = onPartial; self.onDeaf = onDeaf
-    turn = ControlTurn(done: { [weak self] t in self?.cancel(); onTurn(t) }, quiet: { [weak self] in self?.cancel(); onDeaf(.quiet) })
-    self.engine = engine; request = req; self.feeder = feeder
-    task = Self.makeTask(recognizer, req) { [weak self] t, final, deaf in
-      Task { @MainActor in self?.heard(gen, t, final, deaf) }
-    }
+    self.engine = engine; self.feeder = feeder; hearer = h
     // The microphone or its format changed (headphones, another device): carry on with the new format.
     observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.reconfigure(gen) }
+      MainActor.assumeIsolated { self?.reconfigure() }
     }
   }
 
   /// Stops listening and drops what was heard.
-  func cancel() { halt(); teardown() }
-
-  // MARK: inside
-
-  private func heard(_ gen: Int, _ t: String?, _ final: Bool, _ deaf: ControlDeaf?) {
-    guard gen == generation else { return }
-    if let t { onPartial?(t); turn?.heard(t) }
-    if let deaf, deaf != .quiet { let f = onDeaf; cancel(); f?(deaf) } else if final { turn?.finish() }
-  }
-
-  private func halt() {
+  func cancel() {
     if let o = observer { NotificationCenter.default.removeObserver(o); observer = nil }
     engine?.stop()
     engine?.inputNode.removeTap(onBus: 0)
+    hearer?.end(); hearer = nil; engine = nil; feeder = nil
   }
 
-  private func teardown() {
-    generation += 1                             // late results from the old task are ignored
-    task?.cancel(); task = nil
-    turn?.end(); turn = nil
-    request = nil; engine = nil; feeder = nil; onPartial = nil; onDeaf = nil
-  }
-
-  private func reconfigure(_ gen: Int) {
-    guard gen == generation, let engine, let feeder else { return }
+  private func reconfigure() {
+    guard let engine, let feeder else { return }
     engine.inputNode.removeTap(onBus: 0)
     let f = engine.inputNode.outputFormat(forBus: 0)
     guard f.sampleRate > 0, f.channelCount > 0 else { return }   // device gone: wait for the next change
@@ -156,39 +207,13 @@ final class ControlVoice: ControlHearing {
     if !engine.isRunning { engine.prepare(); try? engine.start() }
   }
 
-  // Built outside the main actor on purpose: these closures run on audio and recognizer threads.
+  // Built outside the main actor on purpose: this closure runs on an audio thread.
   private nonisolated static func installTap(_ engine: AVAudioEngine, _ f: AVAudioFormat, _ feeder: Feeder) {
     engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: f) { buf, _ in feeder.feed(buf) }
-  }
-  private nonisolated static func makeTask(_ r: SFSpeechRecognizer, _ req: SFSpeechAudioBufferRecognitionRequest,
-                                           _ out: @escaping @Sendable (String?, Bool, ControlDeaf?) -> Void) -> SFSpeechRecognitionTask {
-    r.recognitionTask(with: req) { result, error in
-      if let result { out(result.bestTranscription.formattedString, result.isFinal, nil) }
-      else if let error { out(nil, true, why(error as NSError)) }
-    }
-  }
-
-  /// Apple's recognizer works only while Siri or Dictation is on, even offline. With both off it accepts the sound and then answers with error 201.
-  nonisolated static func why(_ e: NSError) -> ControlDeaf {
-    if e.code == 201 || e.localizedDescription.localizedCaseInsensitiveContains("dictation") { return .dictationOff }
-    if e.domain == "kAFAssistantErrorDomain", e.code == 1110 { return .quiet }   // no speech detected
-    return .failed(e.localizedDescription)
   }
 
   // MARK: permission, asked the first time the person opens Control
 
-  static func allowed() async -> Bool {
-    switch AVCaptureDevice.authorizationStatus(for: .audio) {
-    case .authorized: break
-    case .notDetermined: guard await AVCaptureDevice.requestAccess(for: .audio) else { return false }
-    default: return false
-    }
-    switch SFSpeechRecognizer.authorizationStatus() {
-    case .authorized: return true
-    case .notDetermined: return await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) } }
-    default: return false
-    }
-  }
-  static func hears(_ l: Locale) -> Bool { SFSpeechRecognizer.supportedLocales().contains { $0.identifier(.bcp47) == l.identifier(.bcp47) } }
-  static var asked: Bool { AVCaptureDevice.authorizationStatus(for: .audio) != .notDetermined && SFSpeechRecognizer.authorizationStatus() != .notDetermined }
+  static func allowed() async -> Bool { await AVCaptureDevice.requestAccess(for: .audio) }
+  static var asked: Bool { AVCaptureDevice.authorizationStatus(for: .audio) != .notDetermined }
 }

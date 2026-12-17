@@ -57,7 +57,7 @@ Repo check (grep of `mac/*.swift`, `build.sh`): no `runOpenPanel`, `WKDownload`,
 | 43 | Sync across devices | needs Apple entitlement | L | CloudKit entitlement with paid Apple Developer account, or own sync server. |
 | 44 | Translate whole page | buildable now | L | Extract text via JS, batch through `TranslationSession` (macOS 15+), write back to DOM. Translate.swift covers UI strings only. |
 | 45 | Import from another browser | have | - | Bring bookmarks or tabs into sidebar folders and optionally import supported sign-ins, saved passwords, and extensions. See the [import guide](../README.md#import-from-another-browser). |
-| 46 | Control: say it or type it, and the open page does it | have | M | Toolbar button and Control+Option+Space (`mac/ControlPanel.swift`). On-device speech with nothing to hold, simple commands without an AI, Flisk's free AI for the rest with no key, a question before risky steps. Next: frames from other sites. |
+| 46 | Control: say it or type it, and the open page does it | have | M | Toolbar button and Control+Option+Space (`mac/ControlPanel.swift`). Speech on Flisk inference with nothing to hold and no setup, simple commands without an AI, Flisk's free AI for the rest with no key, a question before risky steps. Next: frames from other sites. |
 
 (46 rows; the top-40 target was exceeded to cover the research list.)
 

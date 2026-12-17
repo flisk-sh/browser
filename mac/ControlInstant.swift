@@ -97,7 +97,7 @@ private func typed(_ rest: String) -> ControlAction? {
   var t = rest
   let low = " " + t.lowercased()
   if joiners.contains(where: { low.contains($0) }) { return nil }  // more than one thing
-  // Dictation adds punctuation, so a second command can follow a full stop or a comma. Unsure: let the model plan it.
+  // The speech model adds punctuation, so a second command can follow a full stop or a comma. Unsure: let the model plan it.
   if t.range(of: #"[.,;!?]\s+(and\s+|then\s+)?(press|click|open|hit|enter|send|submit|search|go|scroll)\b"#,
              options: [.regularExpression, .caseInsensitive]) != nil { return nil }
   // "type your name in the box" is an instruction, not text.
