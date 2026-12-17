@@ -564,6 +564,14 @@ extension SelfTest {
                 d.removeObject(forKey: "control.model.\(a.rawValue)")
                 if had.isEmpty { a.removeKey() }
             }
+            let go = ControlProvider.name(of: URL(string: ControlProvider.go.base + "/chat/completions")!)
+            if go != "OpenCode Go" { bad.append("named \(go ?? "nothing")") }
+            let had = ControlAI.flisk.key, picked = ControlAI.flisk.model
+            if had.isEmpty, ControlAI.flisk.save("test-key") {
+                ControlAI.flisk.model = "flisk-wolf-chat"; ControlAI.flisk.removeKey()
+                if ControlAI.flisk.model != ControlModelConfig.fliskModel || ControlAI.flisk.config == nil { bad.append("no free AI after the key went") }
+                ControlAI.flisk.model = picked
+            }
             let ids = ControlProvider.modelIDs(in: Data("{\"data\":[{\"id\":\"b\"},{\"id\":\"a\"},{\"id\":\"whisper-1\"}]}".utf8))
             if ids != ["a", "b"] { bad.append("ids \(ids)") }
             let stub = URLSessionConfiguration.ephemeral; stub.protocolClasses = [ControlChatStub.self]

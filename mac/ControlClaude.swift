@@ -146,6 +146,7 @@ private final class ClaudeRun: @unchecked Sendable {
     let s = said.lowercased()
     if s.contains("limit") { return ControlError("Your Claude plan's limit is used up for now. Try later, or pick another AI.") }
     if s.contains("login") || s.contains("log in") || s.contains("authenticat") || s.contains("oauth") || s.contains("api key") { return ControlError(ClaudeLogin.signedOut) }
+    if s.contains("model") { return ControlError("Claude does not know that model, or your plan does not have it. Use haiku, sonnet or opus.") }
     return ControlError("Claude could not answer. Try again.")
   }
   /// The first result counts. After it this process is not needed any more.

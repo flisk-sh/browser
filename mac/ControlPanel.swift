@@ -32,7 +32,10 @@ enum ControlAI: String, CaseIterable {
     private var keyFile: URL? {
         provider == nil ? nil : ControlAI.dir.appendingPathComponent(self == .flisk ? "key" : rawValue + "-key")
     }
-    func removeKey() { if let f = keyFile { try? FileManager.default.removeItem(at: f) } }
+    func removeKey() {
+        if let f = keyFile { try? FileManager.default.removeItem(at: f) }
+        if self == .flisk { model = ControlModelConfig.fliskModel }   // the other Flisk models need the key
+    }
     var key: String {
         keyFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
@@ -81,7 +84,7 @@ enum ControlAI: String, CaseIterable {
     /// Where this one says which models it has, and the key to ask with. nil when there is nothing to ask.
     var modelList: (URL, String)? {
         if self == .ollama { return (ControlAI.ollamaURL.appendingPathComponent("api/tags"), "") }
-        guard let p = provider, !key.isEmpty || self == .openrouter, let url = URL(string: p.base + "/models") else { return nil }
+        guard let p = provider, self != .flisk, !key.isEmpty || self == .openrouter, let url = URL(string: p.base + "/models") else { return nil }
         return (url, key)
     }
 }
@@ -541,7 +544,11 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
             guard r == .alertFirstButtonReturn else { return }
             if let typed = field?.stringValue, !typed.isEmpty, !a.save(typed) { self?.add(L("control.key_failed"), Theme.bad); return }
             a.model = box.stringValue
-            guard a.config != nil else { self?.add(L("control.key_missing"), Theme.bad); return }
+            guard a.config != nil else {
+                // The list of models needs the key, so it is only there now: show the box again.
+                if !a.key.isEmpty, a.model.isEmpty { self?.add(L("control.pick_model"), Theme.text2); DispatchQueue.main.async { self?.pickAI(i) }; return }
+                self?.add(L("control.key_missing"), Theme.bad); return
+            }
             ControlAI.chosen = a
             self?.add(L("control.ai_on", ["name": a.title]), Theme.ok)
         }

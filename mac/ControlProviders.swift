@@ -11,7 +11,7 @@ struct ControlProvider: Sendable, Equatable {
   let keyPage: String
 
   static let flisk = ControlProvider(id: "flisk", title: "Flisk", base: "https://inference.flisk.si/v1",
-    models: ["flisk-wolf-agent", "flisk-wolf-chat", "flisk-wolf-chat-lite", "flisk-wolf"], keyPage: "https://inference.flisk.si")
+    models: ["flisk-wolf-agent", "flisk-wolf-chat", "flisk-wolf-chat-lite"], keyPage: "https://inference.flisk.si")
   static let claude = ControlProvider(id: "claude", title: "Anthropic", base: "https://api.anthropic.com/v1",
     models: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"], keyPage: "https://console.anthropic.com/settings/keys")
   static let openai = ControlProvider(id: "openai", title: "OpenAI", base: "https://api.openai.com/v1",
@@ -32,7 +32,13 @@ struct ControlProvider: Sendable, Equatable {
   static let claudeLoginModels = ["haiku", "sonnet", "opus"]
 
   /// The name of a service a person has a key for, from its address. nil for Flisk and anything else.
-  static func name(of host: String) -> String? { ([claude] + keyed).first { URL(string: $0.base)?.host == host }?.title }
+  /// OpenCode's two services share a host, so the path tells them apart.
+  static func name(of url: URL) -> String? {
+    ([claude] + keyed).first { p in
+      guard let base = URL(string: p.base), base.host == url.host else { return false }
+      return p == claude || url.path.hasPrefix(base.path)
+    }?.title
+  }
 
   /// Model names in a list answer: {"data":[{"id":...}]}, or Ollama's {"models":[{"name":...}]}.
   /// Models that only make sound, pictures or embeddings cannot plan, so they are left out.
@@ -46,6 +52,8 @@ struct ControlProvider: Sendable, Equatable {
 
   /// Asks a service what it has. An empty list means it did not say. The key goes only to the address given.
   static func list(_ url: URL, key: String) async -> [String] {
+    var url = url
+    if url.host == "api.anthropic.com" { url = URL(string: url.absoluteString + "?limit=1000") ?? url }   // it gives 20 unless asked
     var req = URLRequest(url: url, timeoutInterval: 10)
     if url.host == "api.anthropic.com" {
       req.setValue(key, forHTTPHeaderField: "x-api-key"); req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
