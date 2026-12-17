@@ -263,12 +263,14 @@ struct ControlModel: ControlPlanner {
   }
 
   private func failure(status: Int, body: Data) -> ControlError {
+    let service = ControlProvider.name(of: config.baseURL.host ?? "")   // a service the person pays for, nil for Flisk
+    if let service, status == 402 || status == 429 {
+      return ControlError("\(service) says too many requests, or there is no credit left. Wait a moment, or pick another AI.")
+    }
     switch status {
     case 401, 403:
-      if let name = ControlProvider.name(of: config.baseURL.host ?? "") { return ControlError("\(name) did not accept the key. Put a new one in from the gear menu.") }
+      if let name = service { return ControlError("\(name) did not accept the key. Put a new one in from the gear menu.") }
       return ControlError("Flisk did not accept the key. Remove it from the gear menu, or get a free one at https://inference.flisk.si.")
-    case 402, 429 where ControlProvider.name(of: config.baseURL.host ?? "") != nil && config.chat:
-      return ControlError("\(ControlProvider.name(of: config.baseURL.host ?? "") ?? "The service") says too many requests, or there is no credit left. Wait a moment, or pick another AI.")
     case 429:
       // Only used to tell the two causes apart. The upstream text itself is never shown.
       let said = errorText(body)
