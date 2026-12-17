@@ -48,15 +48,15 @@
 </div>
 <div class="compare">
 <figure>
-<img src="/media/page-web-1020.webp" srcset="/media/page-web-1020.webp 1020w, /media/page-web-2040.webp 2040w" sizes="(max-width: 700px) 92vw, 580px" width="1020" height="747" loading="lazy" alt="control.flisk.si as the full page: a large headline, two buttons and a mail window on a green light.">
+<img src="/media/page-web-1020.webp" srcset="/media/page-web-1020.webp 1020w, /media/page-web-2040.webp 2040w" sizes="(max-width: 700px) 92vw, 580px" width="1020" height="747" loading="lazy" alt="A Wikipedia article about web browsers as the full page, with the Wikipedia header, tools and boxed pictures.">
 <figcaption>Full page</figcaption>
 </figure>
 <figure>
-<img src="/media/page-reader-1020.webp" srcset="/media/page-reader-1020.webp 1020w, /media/page-reader-2040.webp 2040w" sizes="(max-width: 700px) 92vw, 580px" width="1020" height="747" loading="lazy" alt="The same page in the reader: a plain headline, one paragraph, two links and the pictures.">
+<img src="/media/page-reader-1020.webp" srcset="/media/page-reader-1020.webp 1020w, /media/page-reader-2040.webp 2040w" sizes="(max-width: 700px) 92vw, 580px" width="1020" height="747" loading="lazy" alt="The same article in the reader: the words, links and pictures on a plain white page.">
 <figcaption>Reader</figcaption>
 </figure>
 </div>
-<p class="note">Both pictures show control.flisk.si in the app. The reader runs on your Mac and never runs page JavaScript.</p>
+<p class="note">Both pictures show one Wikipedia article in the app. The reader runs on your Mac and never runs page JavaScript.</p>
 </div>
 </section>
 
@@ -114,7 +114,7 @@ in the browser app), or turn on Tools &gt; Agent Control</code></pre>
 <h2>Tabs on the side. A shell below.</h2>
 <p>Keep pins, spaces, profiles and split views. Press Command J for a terminal under the page. Bring bookmarks from Arc, Chrome, Dia or Safari.</p>
 </div>
-<img class="window" src="/media/terminal-900.webp" srcset="/media/terminal-900.webp 900w, /media/terminal-1800.webp 1800w" sizes="(max-width: 1100px) 92vw, 1040px" width="900" height="595" loading="lazy" alt="Flisk Browser with a map of Ljubljana on top and a terminal pane below it.">
+<img class="window" src="/media/terminal-900.webp" srcset="/media/terminal-900.webp 900w, /media/terminal-1800.webp 1800w" sizes="(max-width: 1100px) 92vw, 1040px" width="900" height="595" loading="lazy" alt="Flisk Browser with a map of Ljubljana on top and a terminal below it that lists the latest changes to the code.">
 </div>
 </section>
 
@@ -124,7 +124,7 @@ in the browser app), or turn on Tools &gt; Agent Control</code></pre>
 <p class="lede">There is no ready-made download yet. The build takes a few minutes.</p>
 <p class="needs">You need Apple's Command Line Tools, Git and <a href="https://bun.sh">Bun</a> 1.3 or newer.</p>
 <div class="command">
-<pre tabindex="0"><code>git clone https://github.com/flisk-sh/browser
+<pre tabindex="0"><code>git clone <span class="nw">https://github.com/flisk-sh/browser</span>
 cd browser/mac
 sh build.sh
 open build/browser.app</code></pre>
@@ -133,7 +133,7 @@ open build/browser.app</code></pre>
 <p class="needs">Then give your agent the tools. This is for Claude Code:</p>
 <div class="command">
 <pre tabindex="0"><code>cd ..
-claude mcp add browser -- bun "$PWD/engine/mcp.ts"</code></pre>
+claude mcp add browser -- bun <span class="nw">"$PWD/engine/mcp.ts"</span></code></pre>
 <button type="button" hidden data-copy>Copy</button>
 </div>
 </div>
@@ -153,7 +153,7 @@ claude mcp add browser -- bun "$PWD/engine/mcp.ts"</code></pre>
 </div>
 </section>
 
-<p class="wrap credit">Every picture here is from the real app. The article in the first one is from Wikipedia, under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. The map data is from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</p>
+<p class="wrap credit">Every picture here is from the real app. The article text is from Wikipedia, under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. The map data is from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</p>
 </main>
 </body>
 </html>

@@ -1,3 +1,6 @@
+// The shared bar puts itself first in the page. "Skip to content" has to stay the first Tab stop.
+document.body.prepend(document.querySelector('.skip'));
+
 // The copy buttons. The page reads fine without them.
 (() => {
   if (!navigator.clipboard) return;
