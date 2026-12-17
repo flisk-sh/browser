@@ -103,16 +103,18 @@ flisk-footer { display: block; margin-top: 8px; }
   .head { margin-bottom: 36px; }
   /* On a small screen the words come first, then the examples */
   .say .said { order: 2; }
+  /* Side by side the two pages are too small to read, so they stack and use the narrow window */
+  .compare { grid-template-columns: minmax(0, 1fr); max-width: 460px; margin-inline: auto; }
 }
 @media (max-width: 700px) {
   .wrap { width: calc(100% - 40px); }
-  .compare { grid-template-columns: minmax(0, 1fr); }
   .hero { text-align: left; }
   .hero .actions { justify-content: flex-start; gap: 8px 4px; }
   .hero .button { padding: 0 16px; }
   .hero .lede { margin-inline: 0; }
   /* A phone gets pictures of a narrow window, so the words in them stay readable */
-  .stage { width: calc(100% - 40px); }
+  .stage { width: min(100% - 40px, 460px); }
+  section#app .window { max-width: 460px; margin-inline: auto; }
   #install { text-align: left; }
   .command { flex-direction: column; }
   .command pre { width: 100%; font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
