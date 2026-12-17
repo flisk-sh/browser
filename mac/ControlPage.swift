@@ -89,7 +89,7 @@ enum ControlScript {
             var hidden = W.secret(el), v = '';
             if (!hidden) {
               if (role === 'checkbox') v = (el.checked || el.getAttribute('aria-checked') === 'true') ? 'on' : 'off';
-              else if (role === 'choice') v = el.selectedOptions && el.selectedOptions[0] ? clean(el.selectedOptions[0].text) : '';
+              else if (role === 'choice') v = (el.selectedOptions && el.selectedOptions[0] ? clean(el.selectedOptions[0].text) : '') + ' (can be: ' + Array.prototype.slice.call(el.options, 0, 12).map(function (o) { return clean(o.text) }).join(', ') + ')';
               else if (role === 'field') v = clean(el.isContentEditable ? el.innerText : el.value);
             }
             (rect.bottom > 0 && rect.top < H ? here : rest).push({ id: W.id(el), role: role, name: name, value: v.slice(0, 60), secure: hidden, focused: el === foc });

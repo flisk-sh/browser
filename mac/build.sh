@@ -24,7 +24,7 @@ cat > build/browser.app/Contents/Info.plist <<P
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 <key>LSFileQuarantineEnabled</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>browser asks Dia for its tabs when you import from it.</string>
-<key>NSMicrophoneUsageDescription</key><string>Control listens only while you hold the talk button or key. Your voice stays on this Mac.</string>
+<key>NSMicrophoneUsageDescription</key><string>Control listens while its panel is open and the microphone is red. Your voice stays on this Mac.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Control turns your words into text on this Mac. Nothing is sent to Apple.</string>
 </dict></plist>
 P

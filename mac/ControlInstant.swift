@@ -14,6 +14,9 @@ func controlInstant(_ heard: String, screen: ControlScreen?) -> ControlAction? {
   return nil
 }
 
+/// A complete simple command: nothing more needs to be said.
+func controlIsWhole(_ heard: String) -> Bool { fixed[collapse(cleanTail(stripLead(heard))).lowercased()] != nil }
+
 // MARK: fixed phrases
 
 private let fixed: [String: ControlAction] = {
