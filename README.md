@@ -88,7 +88,7 @@ browser is a lightweight browser for simple pages and AI agents, with an escape 
 - **Bun reader** (`engine/engine.ts`, `engine/reader.ts`): static fetch, strip and restyle on 127.0.0.1:7777. It is the light preview in the parallel engine, and it never runs page JavaScript.
 - **MCP server** (`engine/mcp.ts`): `fetch_page`, `search`, `open_in_browser`, `browser_stats`, and the page tools when Agent Control is on.
 - **Terminal pane** (`engine/term.ts`, vendored xterm.js in `engine/vendor/`).
-- **Tests:** `bun test` runs every engine test and passes (checked on Bun 1.4.4, Linux). Run it for the current count. The Swift self-tests need macOS (`mac/selftest.sh`).
+- **Tests:** `bun test` runs every engine test and passes (checked on Bun 1.4.4, Linux). Run it for the current count. The Swift self-tests need macOS (`mac/selftest.sh`). `sh mac/voice-test.sh --replay` speaks a request and checks what Control does with it, on a fake page; it needs macOS and the internet.
 
 **Planned, not built:** the multi-process native engine (Rust core, html5ever, QuickJS-ng, own layout and PDF writer), the `browser fetch --dump html|md|png|pdf` CLI, the networking process, the OS sandbox and the CI size and startup budgets. See [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md). `src/` holds only a stub entry point (`src/index.ts`, which prints a version).
 
