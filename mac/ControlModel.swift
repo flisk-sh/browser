@@ -101,6 +101,7 @@ Rules:
 - Plan as many safe steps as you can in one call. Do not wait to see each result.
 - Finish with done and say in a few words what happened.
 - Answer a question with say, then done.
+- A game, slides or a video often has no button for a move: press left, right, up, down or space, one step for each move.
 - If the screen has no way to do it, say so with say, then done. Do not guess.
 - Never guess private details such as passwords, card numbers or addresses. Ask with say.
 - Reply in the person's language.

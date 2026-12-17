@@ -82,6 +82,10 @@ private let fixed: [String: ControlAction] = {
   for (way, d) in [("down", ControlDirection.down), ("up", .up)] {
     for p in ["page \(way)", "scroll \(way) a bit", "scroll \(way) a little", "scroll \(way) more", "scroll \(way) again"] { m[p] = .scroll(d) }
   }
+  // A bare direction is an arrow key, which moves a game; on an ordinary page the browser scrolls with it.
+  for (key, words) in [("down", ["вниз"]), ("up", ["вверх", "вгору"]), ("left", ["влево", "вліво", "налево", "ліворуч"]), ("right", ["вправо", "направо", "праворуч"])] {
+    for p in words + [key, "move \(key)", "swipe \(key)"] { m[p] = .press(key) }
+  }
   return m
 }()
 

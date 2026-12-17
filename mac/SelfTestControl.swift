@@ -127,6 +127,18 @@ extension SelfTest {
         register("control-scrolls") { app, done in
             withControl(app, done) { p in say(p, "scroll down") { expectPage(app, "scrollY>200", "the page moved", done) } }
         }
+        register("control-arrows-move-a-game-and-scroll-a-page") { app, done in
+            withControl(app, done) { p in
+                say(p, "вниз") {
+                    poll(app, "scrollY>200", 2) { scrolled in
+                        guard scrolled else { return done(.fail("a plain page did not scroll: \(p.lines)")) }
+                        js(app, "scrollTo(0,0);document.addEventListener('keydown',e=>{if(e.key.startsWith('Arrow')){e.preventDefault();log('game:'+e.key+e.keyCode)}});1") { _ in
+                            say(p, "Down.") { say(p, "влево") { expectPage(app, "L.join()==='game:ArrowDown40,game:ArrowLeft37'&&scrollY===0", "a page scrolls, a game gets the arrow keys", done) } }
+                        }
+                    }
+                }
+            }
+        }
         register("control-presses-real-keys") { app, done in
             withControl(app, done) { p in say(p, "press escape") { expectPage(app, "L.includes('key:Escape')", "the page got a real key event", done) } }
         }
@@ -418,7 +430,7 @@ extension SelfTest {
         }
         register("control-knows-simple-commands-in-ukrainian") { app, done in
             let s = ControlScreen(app: "a.test", bundleID: "a", window: "", elements: [ControlElement(id: 7, role: "link", label: "Ціни", value: "", secure: false, focused: false)])
-            let want: [(String, ControlAction?)] = [("Прокрути вниз.", .scroll(.down)), ("вгору", .scroll(.up)), ("Назад", .press("cmd+[")), ("Відкрий нову вкладку.", .press("cmd+t")), ("закрий вкладку", .press("cmd+w")),
+            let want: [(String, ControlAction?)] = [("Прокрути вниз.", .scroll(.down)), ("Прокрути вгору", .scroll(.up)), ("вгору", .press("up")), ("Назад", .press("cmd+[")), ("Відкрий нову вкладку.", .press("cmd+t")), ("закрий вкладку", .press("cmd+w")),
                 ("натисни ціни", .click(7)), ("відкрий ціни", .click(7)), ("відкрий гітхаб", .openURL("https://github.com")), ("відкрий flisk.si", .openURL("https://flisk.si")), ("open YouTube", .openURL("https://www.youtube.com")),
                 ("Відкрий нову вкладку, docs.new.", .openURL("https://docs.new")), ("відкрий ютуб і знайди Океан Ельзи", nil), ("знайди погоду", nil), ("відкрий щось цікаве", nil)]
             let bad = want.filter { controlInstant(controlTidy($0.0), screen: s) != $0.1 }.map(\.0)

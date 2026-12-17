@@ -152,6 +152,16 @@ enum ControlScript {
         }
         return after === before && text ? 'field' : 'ok';
       };
+      // A game takes the arrow and says so (preventDefault). A page that does not is scrolled, as a real arrow would.
+      W.arrow = function (dir) {
+        var t = document.activeElement || document.body;
+        if (W.editable(t) || /^(INPUT|SELECT|IFRAME|VIDEO|AUDIO)$/.test(t.tagName) || t.shadowRoot) return 'real';
+        var name = 'Arrow' + dir[0].toUpperCase() + dir.slice(1), n = { left: 37, up: 38, right: 39, down: 40 }[dir];
+        var o = { key: name, code: name, keyCode: n, which: n, bubbles: true, cancelable: true, composed: true };
+        var free = t.dispatchEvent(new KeyboardEvent('keydown', o));
+        t.dispatchEvent(new KeyboardEvent('keyup', o));
+        return free ? W.scroll(dir) : 'ok';
+      };
       W.scroll = function (dir) {
         var x = dir === 'left' ? -1 : dir === 'right' ? 1 : 0, y = dir === 'up' ? -1 : dir === 'down' ? 1 : 0, page = document.scrollingElement || document.documentElement;
         var can = function (e) {
@@ -168,6 +178,7 @@ enum ControlScript {
     }
     if (op === 'read') return W.read();
     if (op === 'scroll') return W.scroll(dir);
+    if (op === 'arrow') return W.arrow(dir);
     var el = id ? (W.els.get(id) && W.els.get(id).deref()) : W.focused();
     if (!el || !el.isConnected) return id ? 'gone' : 'focus';
     if (id && W.name(el) !== name) return 'gone';
@@ -239,7 +250,8 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
             app.window.makeFirstResponder(tab.web)
             try await page(tab, ["op": "type", "id": into ?? 0, "name": into.flatMap { names[$0] } ?? "", "text": text])
         case .scroll(let d): try await page(tab, ["op": "scroll", "dir": d.rawValue])
-        case .press(let combo): try press(combo, app, tab)
+        case .press(let combo):
+            if ["left", "right", "up", "down"].contains(combo) { try await arrow(combo, app, tab) } else { try press(combo, app, tab) }
         case .open(let name): if let s = controlAddress(name), let u = URL(string: s) { return try await go(u, app) } else { return try await open(name, app) }
         case .openURL(let s):
             guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { throw ControlError("That link does not work.") }
@@ -281,6 +293,12 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
         let id: Int
         switch action { case .click(let i): id = i; case .type(_, let i?): id = i; default: return }
         Task { _ = try? await call(tab.web, ["op": "ring", "id": id, "name": names[id] ?? ""]) }
+    }
+
+    @MainActor private func arrow(_ key: String, _ app: App, _ tab: Tab) async throws {
+        app.window.makeFirstResponder(tab.web)
+        // "real": the arrow belongs to a field, a video or a frame, which only a real key press reaches.
+        if try await call(tab.web, ["op": "arrow", "dir": key]) as? String == "real" { return try press(key, app, tab) }
     }
 
     @MainActor private func page(_ tab: Tab, _ args: [String: Any]) async throws {
