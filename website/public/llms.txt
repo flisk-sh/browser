@@ -7,7 +7,7 @@ What works today:
 - A macOS app (Swift and WKWebView) with tabs in a sidebar, pinned tabs, spaces, profiles, split views and a terminal pane.
 - A reader on 127.0.0.1 that fetches a page and drops its scripts, styles, menus and forms. It never runs page JavaScript. The app shows it first while the full page loads.
 - A stdio MCP server. It reads pages and searches the web. With Agent Control turned on in the app, it can also read, click and type in tabs.
-- Flisk Control inside: say or type a request and it acts on the open page. It asks before it sends, buys or deletes.
+- Flisk Control inside: say or type a request and it acts on the open page. It asks first when a step looks like sending, buying or deleting.
 
 Safety: page tools are off until the user clicks Allow. With them on, a local process that reaches the control socket can read and click in signed-in pages. The MCP reading tools refuse private addresses. There is no independent security review yet.
 

@@ -101,7 +101,7 @@ in the browser app), or turn on Tools &gt; Agent Control</code></pre>
 </ul>
 <div>
 <h2>Say it, or type it.</h2>
-<p>Flisk Control is inside. Press the sound wave in the toolbar and ask. It works on the page you have open, and asks before it sends, buys or deletes.</p>
+<p>Flisk Control is inside. Press the sound wave in the toolbar and ask. It works on the page you have open. It asks first when a step looks like sending, buying or deleting.</p>
 <p>Your voice goes to Flisk to become words, and is not stored. Simple commands you type stay on your Mac. Bigger requests send your words and some page text to an AI: Flisk's free one, unless you choose another.</p>
 <p><a class="more" href="https://control.flisk.si/">About Flisk Control</a></p>
 </div>
@@ -112,7 +112,7 @@ in the browser app), or turn on Tools &gt; Agent Control</code></pre>
 <div class="wrap">
 <div class="head">
 <h2>Tabs on the side. A shell below.</h2>
-<p>Keep pins, spaces, profiles and split views. Press Command J for a terminal under the page. Bring bookmarks from Arc, Chrome, Dia or Safari.</p>
+<p>Keep pins, spaces, profiles and split views. Press Command J for a terminal under the page. Bring bookmarks from Chrome, Dia or Safari, and your sidebar from Arc.</p>
 </div>
 <picture><source media="(max-width: 700px)" srcset="/media/phone-map.webp" width="750" height="975"><img class="window" src="/media/terminal-900.webp" srcset="/media/terminal-900.webp 900w, /media/terminal-1800.webp 1800w" sizes="(max-width: 1100px) 92vw, 1040px" width="900" height="595" loading="lazy" alt="Flisk Browser with a map of Ljubljana on top and a terminal below it that lists the latest changes to the code."></picture>
 </div>
@@ -144,7 +144,7 @@ claude mcp add browser -- bun <span class="nw">"$PWD/engine/mcp.ts"</span></code
 <h2>Good to know</h2>
 <div>
 <details><summary>Is it a new browser engine?</summary><p>No. Pages are drawn by WebKit, the engine inside Safari. A native engine is planned and not built.</p></details>
-<details><summary>Does it block scripts on every page?</summary><p>No. Pages run their scripts as usual. The reader is a light view that shows first, and it never runs them.</p></details>
+<details><summary>Does it block scripts on every page?</summary><p>No. Pages run their scripts as usual, but a short list of known trackers is blocked. The reader is a light view that shows first, and it never runs scripts.</p></details>
 <details><summary>Can my agent see my logins?</summary><p>Only if you turn on Agent Control. Then an agent on your Mac can read and click in your signed-in pages. That is why it is off until you allow it. New agent tabs keep their own cookies unless the agent asks for yours.</p></details>
 <details><summary>Is it free?</summary><p>Yes. It is open source under the MIT licence. Voice and the free Flisk AI have a daily limit.</p></details>
 <details><summary>Windows or Linux?</summary><p>The app is for macOS. The reader and the MCP server run on Bun, so they work on Linux too.</p></details>
