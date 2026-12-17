@@ -101,10 +101,13 @@ final class HoverButton: NSButton {
     private var tracking: NSTrackingArea?
     private var hovering = false { didSet { paint() } }
     convenience init(symbol name: String, label: String, size: CGFloat = 14, weight: NSFont.Weight = .regular, box: CGFloat = 28) {
-        self.init(frame: .zero)
-        image = sym(name, size, weight, desc: label)
-        imagePosition = .imageOnly; contentTintColor = Theme.text2
+        self.init(icon: sym(name, size, weight, desc: label), box: box)
         setAccessibilityLabel(label); toolTip = label
+    }
+    convenience init(icon: NSImage?, box: CGFloat = 28) {
+        self.init(frame: .zero)
+        image = icon
+        imagePosition = .imageOnly; contentTintColor = Theme.text2
         widthAnchor.constraint(equalToConstant: box).isActive = true
         heightAnchor.constraint(equalToConstant: box).isActive = true
         layer?.cornerRadius = 7

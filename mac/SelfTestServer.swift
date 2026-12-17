@@ -2,7 +2,9 @@ import Cocoa
 import Darwin
 
 // Throwaway loopback HTTP server for the download checks (SelfTestPress_toolbar.swift). The checks need a real attachment
-// response so the browser's own WKWebView download path makes the row. Two routes:
+// response so the browser's own WKWebView download path makes the row. The toolbar checks also use these HTML routes:
+//   /toolbar-page   a short page for navigation history
+//   /toolbar-loading   an unfinished HTML response that keeps WKWebView loading
 //   /file   a 256 KB attachment, sent at once: the row runs briefly, then finishes
 //   /slow   an attachment that trickles 16 KB every 0.2 s for as long as the client keeps reading: the row stays running
 // It listens on 127.0.0.1 only, serves nothing else, and stop() closes the listener and every connection. It uses plain
@@ -85,7 +87,15 @@ final class SelfTestFileServer {
         let n = read(c, &buf, buf.count)
         let request = n > 0 ? String(decoding: buf[0..<n], as: UTF8.self) : ""
         let line = request.components(separatedBy: "\r\n").first ?? ""
-        if line.hasPrefix("GET /slow ") {
+        if line.hasPrefix("GET /toolbar-loading ") {
+            if sendAll(c, Array("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 1048576\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<!doctype html><title>Loading</title>".utf8)) {
+                let chunk = [UInt8](repeating: 0x20, count: 1024)
+                while !isStopped() && sendAll(c, chunk) { usleep(200_000) }
+            }
+        } else if line.hasPrefix("GET /toolbar-page ") {
+            let body = "<!doctype html><title>Toolbar fixture</title>"
+            _ = sendAll(c, Array("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)".utf8))
+        } else if line.hasPrefix("GET /slow ") {
             if sendAll(c, Array(head(name: "selftest-slow.bin", length: 50 * 1024 * 1024).utf8)) {
                 let chunk = [UInt8](repeating: 0x42, count: 16 * 1024)
                 while sendAll(c, chunk) { usleep(200_000) }
