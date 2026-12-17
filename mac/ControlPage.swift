@@ -181,7 +181,9 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
     private var opened: URL?                  // the last address this request opened, which may have led somewhere else
     private var names: [Int: String] = [:]    // the full names behind the shortened labels
     private static var nextID = 1             // ids are not reused by a later page, so an old id cannot hit a new element
-    init(app: App) { self.app = app }
+    /// The other app this conversation is in, such as Chrome. Addresses open there until something is done in this window.
+    private(set) var stay: URL?
+    init(app: App, stay: URL? = nil) { self.app = app; self.stay = stay }
 
     // MARK: read
 
@@ -218,10 +220,11 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
 
     @MainActor private func act(_ action: ControlAction) async throws -> String? {
         guard let app = app, let tab = readTab, app.tabs.indices.contains(app.cur), app.tab === tab else { throw ControlError("You moved to another tab, so I stopped.") }
-        if let other = outside, case .press("cmd+t") = action, ControlPage.opensLinks(other) { return "An address opens in a new tab of \(ControlPage.title(other)) by itself." }
-        if outside != nil {   // what follows was meant for the other app, not for this page
+        if let other = outside ?? stay, case .press("cmd+t") = action, ControlPage.opensLinks(other) { return "An address opens in a new tab of \(ControlPage.title(other)) by itself." }
+        if outside != nil || (stay != nil && !NSApp.isActive) {   // meant for the other app, not for this page
             switch action { case .click, .type, .scroll, .press: throw ControlError("That app is outside this browser, so I can only open it or an address in it."); default: break }
         }
+        switch action { case .click, .type, .scroll, .press: stay = nil; default: break }
         switch action {
         case .say, .done: break
         case .click(let id): try await page(tab, ["op": "click", "id": id, "name": names[id] ?? ""])
@@ -240,7 +243,7 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
 
     /// A model that opens the same page again has to use what is on it.
     @MainActor private func go(_ u: URL, _ app: App) async throws -> String? {
-        if let other = outside, ControlPage.opensLinks(other) {   // "open Chrome and go to github.com"
+        if let other = outside ?? stay, ControlPage.opensLinks(other) {   // "open Chrome and go to github.com"
             do { try await ControlPage.launch(other, u) } catch { throw ControlError("I could not open that in \(ControlPage.title(other)).") }
             return "Opened \(u.host ?? "the link") in \(ControlPage.title(other))."
         }
@@ -303,12 +306,13 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
             let host = URL(string: app.tabURL(t))?.host?.lowercased() ?? ""
             return t.title.lowercased().contains(q) || host.split(separator: ".").contains { $0 == q.replacingOccurrences(of: " ", with: "") }
         }
-        if let t = app.visible.first(where: { hit($0) && $0 !== app.tab }), let i = app.idx(t.id) { app.show(i); return nil }
+        if let t = app.visible.first(where: { hit($0) && $0 !== app.tab }), let i = app.idx(t.id) { stay = nil; app.show(i); return nil }
         if let mac = controlMacApp(name) {
             do { try await ControlPage.launch(mac, nil) } catch { throw ControlError("I could not open \(ControlPage.title(mac)).") }
-            outside = mac
+            outside = mac; stay = mac
             return "Opened \(ControlPage.title(mac))."
         }
+        if let other = outside ?? stay, ControlPage.opensLinks(other), let u = searchURL(name) { return try await go(u, app).map { _ in "Searched the web for \"\(name)\" in \(ControlPage.title(other))." } }
         app.addTab(url: searchURL(name))
         return "Searched the web for \"\(name)\"."
     }

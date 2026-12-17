@@ -90,7 +90,8 @@ private func knownAddress(_ s: String) -> Bool {
   if host.hasPrefix("www.") { host = String(host.dropFirst(4)) }
   let path = c.path.lowercased(), fields = Set((c.queryItems ?? []).map { $0.name.lowercased() })
   func only(_ allowed: Set<String>) -> Bool { c.query == nil || (!fields.isEmpty && fields.isSubset(of: allowed)) }
-  let sites: Set<String> = ["google.com", "maps.google.com", "mail.google.com", "youtube.com", "github.com", "wikipedia.org", "flisk.si", "search.flisk.si"]
+  let sites: Set<String> = ["google.com", "maps.google.com", "mail.google.com", "docs.google.com", "drive.google.com", "calendar.google.com", "youtube.com", "github.com", "wikipedia.org",
+                            "linkedin.com", "reddit.com", "facebook.com", "instagram.com", "chatgpt.com", "claude.ai", "netflix.com", "flisk.si", "search.flisk.si"]
   if path.isEmpty || path == "/", c.query == nil { return sites.contains(host) || host.hasSuffix(".wikipedia.org") }
   if path.contains("..") || path.contains("//") || c.percentEncodedPath.lowercased().contains("%2f") { return false }
   switch host {
