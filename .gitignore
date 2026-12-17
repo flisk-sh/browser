@@ -10,3 +10,4 @@ engine/vendor/zdot/.zsh_history
 *.p8
 *.log
 .claude/settings.local.json
+.wrangler/

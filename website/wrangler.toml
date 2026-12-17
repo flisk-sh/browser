@@ -1,0 +1,10 @@
+# The Flisk Browser website. Deploy: cd website && bunx wrangler@4 deploy
+# The custom domain needs no DNS record of its own; Cloudflare creates it.
+# There is no script: every request is a static file, which costs no Worker requests.
+name = "flisk-browser-site"
+compatibility_date = "2026-11-09"
+routes = [{ pattern = "browser.flisk.si", custom_domain = true }]
+
+[assets]
+directory = "./public"
+not_found_handling = "404-page"

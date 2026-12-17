@@ -1,0 +1,32 @@
+# Flisk Browser
+
+> A light browser for Mac that your AI agent can use. Free and open source under the MIT licence.
+
+What works today:
+
+- A macOS app (Swift and WKWebView) with tabs in a sidebar, pinned tabs, spaces, profiles, split views and a terminal pane.
+- A reader on 127.0.0.1 that fetches a page and drops its scripts, styles, menus and forms. It never runs page JavaScript. The app shows it first while the full page loads.
+- A stdio MCP server. It reads pages and searches the web. With Agent Control turned on in the app, it can also read, click and type in tabs.
+- Flisk Control inside: say or type a request and it acts on the open page. It asks before it sends, buys or deletes.
+
+Safety: page tools are off until the user clicks Allow. With them on, a local process that reaches the control socket can read and click in signed-in pages. The MCP reading tools refuse private addresses. There is no independent security review yet.
+
+Limits: there is no ready-made download, so you build it from source on a Mac. The app is for macOS only. The reader and the MCP server also run on Linux. A native browser engine is planned and not built.
+
+Install (needs Apple's Command Line Tools, Git and Bun 1.3 or newer):
+
+    git clone https://github.com/flisk-sh/browser
+    cd browser/mac
+    sh build.sh
+    open build/browser.app
+
+MCP server for Claude Code, run from the browser folder:
+
+    claude mcp add browser -- bun "$PWD/engine/mcp.ts"
+
+## Key pages
+
+- [Home](https://browser.flisk.si/): overview with real pictures of the app
+- [Source and issues](https://github.com/flisk-sh/browser)
+- [Security notes](https://github.com/flisk-sh/browser/blob/initial/SECURITY.md)
+- [Flisk Control](https://control.flisk.si/): the voice control that is inside the browser

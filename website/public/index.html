@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flisk Browser: a browser your agent can use</title>
+<meta name="description" content="A light Mac browser with tabs in a sidebar, a reader that drops scripts, and tools for AI agents. Free and open source.">
+<meta name="theme-color" content="#f6f4ef">
+<link rel="canonical" href="https://browser.flisk.si/">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Flisk Browser">
+<meta property="og:url" content="https://browser.flisk.si/">
+<meta property="og:title" content="Flisk Browser: a browser your agent can use">
+<meta property="og:description" content="A light Mac browser with a reader that drops scripts and tools for AI agents. Free and open source.">
+<meta property="og:image" content="https://browser.flisk.si/media/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<!-- data-flisk-bar-font: the bar uses this page's fonts, so no visitor is sent to Google Fonts -->
+<link rel="stylesheet" href="/site.css" data-flisk-bar-font>
+<script defer data-domain="browser.flisk.si" src="https://flisk.sh/a.js"></script>
+<script src="https://flisk.si/assets/bar.js" data-product="Flisk Browser" data-icon="/icon.svg" data-text="A browser your agent can use." data-accent="#a8430d" defer></script>
+<script src="https://flisk.si/assets/footer.js" defer></script>
+<script src="/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<main id="main">
+
+<section class="hero">
+<div class="wrap">
+<h1>A browser your agent can use.</h1>
+<p class="lede">A light Mac browser with tabs in a sidebar, a reader that drops scripts, and tools for AI agents. Free and open source.</p>
+<p class="actions"><a class="button primary" href="#install">Build it on your Mac</a><a class="button" href="https://github.com/flisk-sh/browser">See the code</a></p>
+</div>
+<div class="stage">
+<img class="window" src="/media/app-1440.webp" srcset="/media/app-900.webp 900w, /media/app-1440.webp 1440w, /media/app-2240.webp 2240w" sizes="(max-width: 700px) 150vw, (max-width: 1240px) 92vw, 1180px" width="1440" height="952" fetchpriority="high" alt="Flisk Browser on a Mac. Three pinned sites and a list of tabs sit in a sidebar, and library.flisk.si is open with its featured article.">
+</div>
+</section>
+
+<section id="reader">
+<div class="wrap wide">
+<div class="head">
+<h2>Read the page, not its scripts.</h2>
+<p>The reader drops scripts, styles, menus and forms, and keeps the words and links. In the app it shows first, while the full page loads.</p>
+</div>
+<div class="compare">
+<figure>
+<img src="/media/page-web-1020.webp" srcset="/media/page-web-1020.webp 1020w, /media/page-web-2040.webp 2040w" sizes="(max-width: 700px) 92vw, 580px" width="1020" height="747" loading="lazy" alt="control.flisk.si as the full page: a large headline, two buttons and a mail window on a green light.">
+<figcaption>Full page</figcaption>
+</figure>
+<figure>
+<img src="/media/page-reader-1020.webp" srcset="/media/page-reader-1020.webp 1020w, /media/page-reader-2040.webp 2040w" sizes="(max-width: 700px) 92vw, 580px" width="1020" height="747" loading="lazy" alt="The same page in the reader: a plain headline, one paragraph, two links and the pictures.">
+<figcaption>Reader</figcaption>
+</figure>
+</div>
+<p class="note">Both pictures show control.flisk.si in the app. The reader runs on your Mac and never runs page JavaScript.</p>
+</div>
+</section>
+
+<section class="dark" id="agents">
+<div class="wrap split">
+<div>
+<h2>Give your agent a real browser.</h2>
+<p>Add one MCP server. Your agent can search and read pages as text. If you allow it, it can also click and type in the app, in a tab of its own.</p>
+<ul class="promises">
+<li>Page tools stay off until you click Allow.</li>
+<li>Reading tools refuse private addresses, on every redirect.</li>
+<li>Agents never reach private windows.</li>
+</ul>
+</div>
+<figure class="terminal">
+<pre tabindex="0" aria-label="Three replies from the MCP server"><code><b>fetch_page http://169.254.169.254/latest/meta-data/</b>
+Error: refusing to fetch
+http://169.254.169.254/latest/meta-data/:
+169.254.169.254 is a link-local or cloud metadata address.
+
+<b>fetch_page http://127.0.0.1:8080/admin</b>
+Error: refusing to fetch http://127.0.0.1:8080/admin:
+127.0.0.1 is a loopback address.
+
+<b>list_tabs</b>
+Error: Agent Control is off: call the
+enable_agent_control tool (the user clicks Allow once
+in the browser app), or turn on Tools &gt; Agent Control</code></pre>
+<figcaption>Real replies from the server, shortened.</figcaption>
+</figure>
+</div>
+</section>
+
+<section id="control">
+<div class="wrap split say">
+<ul class="said" aria-label="Things you can say or type">
+<li>“scroll down”</li>
+<li>“click Archive”</li>
+<li>“open pull requests”</li>
+<li>“go back”</li>
+<li>“new tab”</li>
+</ul>
+<div>
+<h2>Say it, or type it.</h2>
+<p>Flisk Control is inside. Press the sound wave in the toolbar and ask. It works on the page you have open, and asks before it sends, buys or deletes.</p>
+<p>Your voice goes to Flisk to become words, and is not stored. Simple commands you type stay on your Mac. Bigger requests send your words and some page text to an AI: Flisk's free one, unless you choose another.</p>
+<p><a class="more" href="https://control.flisk.si/">About Flisk Control</a></p>
+</div>
+</div>
+</section>
+
+<section class="tint" id="app">
+<div class="wrap">
+<div class="head">
+<h2>Tabs on the side. A shell below.</h2>
+<p>Keep pins, spaces, profiles and split views. Press Command J for a terminal under the page. Bring bookmarks from Arc, Chrome, Dia or Safari.</p>
+</div>
+<img class="window" src="/media/terminal-900.webp" srcset="/media/terminal-900.webp 900w, /media/terminal-1800.webp 1800w" sizes="(max-width: 1100px) 92vw, 1040px" width="900" height="595" loading="lazy" alt="Flisk Browser with a map of Ljubljana on top and a terminal pane below it.">
+</div>
+</section>
+
+<section id="install">
+<div class="wrap narrow">
+<h2>Build it on your Mac.</h2>
+<p class="lede">There is no ready-made download yet. The build takes a few minutes.</p>
+<p class="needs">You need Apple's Command Line Tools, Git and <a href="https://bun.sh">Bun</a> 1.3 or newer.</p>
+<div class="command">
+<pre tabindex="0"><code>git clone https://github.com/flisk-sh/browser
+cd browser/mac
+sh build.sh
+open build/browser.app</code></pre>
+<button type="button" hidden data-copy>Copy</button>
+</div>
+<p class="needs">Then give your agent the tools. This is for Claude Code:</p>
+<div class="command">
+<pre tabindex="0"><code>cd ..
+claude mcp add browser -- bun "$PWD/engine/mcp.ts"</code></pre>
+<button type="button" hidden data-copy>Copy</button>
+</div>
+</div>
+</section>
+
+<section id="questions">
+<div class="wrap split faq">
+<h2>Good to know</h2>
+<div>
+<details><summary>Is it a new browser engine?</summary><p>No. Pages are drawn by WebKit, the engine inside Safari. A native engine is planned and not built.</p></details>
+<details><summary>Does it block scripts on every page?</summary><p>No. Pages run their scripts as usual. The reader is a light view that shows first, and it never runs them.</p></details>
+<details><summary>Can my agent see my logins?</summary><p>Only if you turn on Agent Control. Then an agent on your Mac can read and click in your signed-in pages. That is why it is off until you allow it. New agent tabs keep their own cookies unless the agent asks for yours.</p></details>
+<details><summary>Is it free?</summary><p>Yes. It is open source under the MIT licence. Voice and the free Flisk AI have a daily limit.</p></details>
+<details><summary>Windows or Linux?</summary><p>The app is for macOS. The reader and the MCP server run on Bun, so they work on Linux too.</p></details>
+<details><summary>Has someone checked its security?</summary><p>There is no independent security review yet, and no signed release. Read the <a href="https://github.com/flisk-sh/browser/blob/initial/SECURITY.md">security notes</a> to see what it does today.</p></details>
+</div>
+</div>
+</section>
+
+<p class="wrap credit">Every picture here is from the real app. The article in the first one is from Wikipedia, under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. The map data is from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</p>
+</main>
+</body>
+</html>

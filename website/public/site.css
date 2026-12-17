@@ -1,0 +1,126 @@
+/* Flisk Browser. Warm paper, serif headings, one accent, and the app's own warm dark around its windows.
+   System fonts only, so the page asks for no font files. */
+:root {
+  color-scheme: light;
+  --page: #f6f4ef; --card: #fff; --tint: #ece7de; --line: #ddd6ca;
+  --ink: #231e1a; --soft: #5e554d; --accent: #a8430d; --accent-deep: #8a360a;
+  --night: #27221f; --night-ink: #f4efe8; --night-soft: #c5bbb0;
+  --serif: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 1.0625rem/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--accent); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { color: var(--accent-deep); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.skip { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+a.skip:focus { z-index: 20; top: 12px; left: 12px; width: auto; height: auto; padding: 12px 18px; clip-path: none; border-radius: 8px; background: var(--ink); color: #fff; }
+/* The shared bar's hidden "AI chat" card would otherwise widen a narrow window. Menus drop downwards, so they are not cut. */
+flisk-bar { overflow-x: clip; }
+.wrap { width: min(100% - 48px, 1040px); margin-inline: auto; }
+.narrow { width: min(100% - 48px, 680px); }
+
+h1, h2, p, ul, figure { margin: 0; }
+h1, h2 { font-family: var(--serif); font-weight: 500; text-wrap: balance; }
+h1 { font-size: clamp(2.75rem, 6vw, 4.75rem); line-height: 1.04; letter-spacing: -0.028em; }
+h2 { font-size: clamp(2rem, 3.8vw, 3rem); line-height: 1.1; letter-spacing: -0.022em; }
+.lede { max-width: 32em; margin-top: 20px; color: var(--soft); font-size: 1.1875rem; line-height: 1.55; text-wrap: pretty; }
+
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; margin-top: 30px; }
+.button { display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 10px; color: var(--ink); font-weight: 560; text-decoration: none; }
+.button:hover { background: var(--tint); color: var(--ink); }
+.button.primary { background: var(--accent); color: #fff; }
+.button.primary:hover { background: var(--accent-deep); }
+
+/* The opening: a few words, then the real window rising into the page */
+.hero { overflow: hidden; padding-top: clamp(52px, 8vh, 96px); text-align: center; }
+.hero .lede { margin-inline: auto; }
+.stage { width: min(100% - 48px, 1180px); margin: clamp(40px, 6vh, 64px) auto 0; }
+.window { width: 100%; filter: drop-shadow(0 2px 3px rgb(40 28 18 / 0.18)) drop-shadow(0 34px 48px rgb(40 28 18 / 0.3)); }
+
+section:not(.hero) { padding-block: clamp(80px, 10vw, 140px); }
+.head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 20px 56px; margin-bottom: 48px; }
+.head p { color: var(--soft); text-wrap: pretty; }
+.note { margin-top: 20px; color: var(--soft); font-size: 0.9375rem; }
+
+/* The same page twice, side by side */
+.wide { width: min(100% - 48px, 1180px); }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.compare img { width: 100%; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 24px 48px -28px rgb(40 28 18 / 0.35); }
+.compare figcaption { margin-top: 14px; font-weight: 560; }
+
+.split { display: grid; grid-template-columns: minmax(0, 0.82fr) minmax(0, 1fr); align-items: center; gap: clamp(40px, 7vw, 96px); }
+.split h2 + p { margin-top: 20px; }
+.split p + p { margin-top: 14px; }
+
+.dark { background: var(--night); color: var(--night-ink); }
+.dark p, .dark figcaption { color: var(--night-soft); }
+.dark :focus-visible { outline-color: #f2a672; }
+.promises { margin-top: 28px; padding: 0; list-style: none; }
+.promises li { padding: 14px 0; border-top: 1px solid rgb(255 255 255 / 0.13); }
+.terminal { min-width: 0; }
+.terminal pre { margin: 0; padding: 26px; overflow-x: auto; border: 1px solid rgb(255 255 255 / 0.1); border-radius: 14px; background: #161311; color: var(--night-soft); font: 400 0.8125rem/1.75 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.terminal b { color: #f2a672; font-weight: 600; }
+.terminal figcaption { margin-top: 12px; font-size: 0.875rem; }
+
+.said { padding: 0; list-style: none; font: italic 400 clamp(1.75rem, 3.6vw, 2.75rem)/1.55 var(--serif); letter-spacing: -0.015em; }
+.said li:nth-child(1), .said li:nth-child(5) { color: #6f655c; }
+.said li:nth-child(3) { color: var(--accent); }
+.say p { color: var(--soft); }
+.more { font-weight: 560; }
+
+.tint { background: var(--tint); }
+
+#install { text-align: center; }
+#install .lede { margin-inline: auto; }
+.needs { margin: 32px 0 12px; color: var(--soft); }
+.command { display: flex; align-items: flex-start; gap: 12px; padding: 18px 18px 18px 22px; border-radius: 14px; background: var(--card); box-shadow: 0 0 0 1px var(--line); text-align: left; }
+.command pre { flex: 1; min-width: 0; margin: 0; overflow-x: auto; font: 400 0.875rem/1.9 var(--mono); }
+.command button { min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: var(--ink); font: 560 0.875rem var(--sans); cursor: pointer; }
+.command button:hover { background: var(--tint); }
+
+section#questions { padding-top: 0; }
+.faq { align-items: start; grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr); }
+details { border-top: 1px solid var(--line); }
+details:last-child { border-bottom: 1px solid var(--line); }
+summary { display: flex; justify-content: space-between; gap: 24px; padding: 20px 0; font-size: 1.125rem; font-weight: 560; list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; color: var(--soft); font-weight: 400; }
+details[open] summary::after { content: "−"; }
+details p { max-width: 38em; padding-bottom: 22px; color: var(--soft); }
+
+.credit { color: var(--soft); font-size: 0.875rem; padding-bottom: 8px; }
+.credit a { color: inherit; }
+flisk-footer { display: block; margin-top: 8px; }
+
+.lost { display: grid; align-content: center; justify-items: start; min-height: 80svh; }
+.lost .actions { justify-content: flex-start; }
+
+@media (max-width: 860px) {
+  .head, .split, .faq { grid-template-columns: minmax(0, 1fr); }
+  .head { margin-bottom: 36px; }
+  /* On a small screen the words come first, then the examples */
+  .say .said { order: 2; }
+}
+@media (max-width: 700px) {
+  .wrap { width: calc(100% - 40px); }
+  .compare { grid-template-columns: minmax(0, 1fr); }
+  .hero { text-align: left; }
+  .hero .actions { justify-content: flex-start; gap: 8px 4px; }
+  .hero .button { padding: 0 16px; }
+  .hero .lede { margin-inline: 0; }
+  /* The window keeps a readable size and runs off the right edge */
+  .stage { width: auto; margin-left: 20px; }
+  .window { width: 150%; max-width: none; }
+  section#app .window { width: 100%; }
+  #install { text-align: left; }
+  .command { flex-direction: column; }
+  .command pre { width: 100%; font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .terminal pre { padding: 18px; font-size: 0.75rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
