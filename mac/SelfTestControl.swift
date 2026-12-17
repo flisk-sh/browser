@@ -332,6 +332,30 @@ extension SelfTest {
                 } } }
             }
         }
+        register("control-comes-back-from-another-app") { app, done in
+            withControl(app, done) { first in
+                first.hide()
+                withControl(app, done) { p in   // a second tab, so "open control fixture" has another one to go to
+                    let from = app.tab
+                    final class Seen: @unchecked Sendable { var opened: [String] = [], back = 0 }
+                    let seen = Seen(), realApps = controlMacApps, realLaunch = ControlPage.launch, realLinks = ControlPage.opensLinks, realBack = ControlPage.comeBack
+                    controlMacApps = { [URL(fileURLWithPath: "/Applications/Notes.app")] }
+                    ControlPage.launch = { _, u in seen.opened.append(u?.absoluteString ?? "app") }
+                    ControlPage.opensLinks = { _ in false }
+                    ControlPage.comeBack = { _ in seen.back += 1 }
+                    func finish(_ r: Outcome) { controlMacApps = realApps; ControlPage.launch = realLaunch; ControlPage.opensLinks = realLinks; ControlPage.comeBack = realBack; done(r) }
+                    ControlPanel.testPlanner = FixedPlan { _ in [.open(app: "Notes"), .open(app: "Control fixture"), .scroll(.down), .done("Done.")] }
+                    say(p, "look at my notes, then scroll here") {
+                        guard seen.back == 1, seen.opened == ["app"], app.tab !== from, p.lines.contains(where: { $0.contains("Done.") }), !p.lines.contains(where: { $0.contains("outside") }) else { return finish(.fail("back \(seen.back), opened \(seen.opened), \(p.lines)")) }
+                        let tabs = app.tabs.count
+                        ControlPanel.testPlanner = FixedPlan { _ in [.open(app: "Notes"), .openURL("http://127.0.0.1:9/b"), .done("Done.")] }
+                        say(p, "look at my notes, then show 127.0.0.1") {
+                            finish(seen.back == 2 && app.tabs.count == tabs + 1 && seen.opened == ["app", "app"] ? .pass("a tab or an address here ends the visit to the other app") : .fail("back \(seen.back), tabs \(app.tabs.count - tabs), opened \(seen.opened), \(p.lines)"))
+                        }
+                    }
+                }
+            }
+        }
         register("control-knows-simple-commands-in-ukrainian") { app, done in
             let s = ControlScreen(app: "a.test", bundleID: "a", window: "", elements: [ControlElement(id: 7, role: "link", label: "Ціни", value: "", secure: false, focused: false)])
             let want: [(String, ControlAction?)] = [("Прокрути вниз.", .scroll(.down)), ("вгору", .scroll(.up)), ("Назад", .press("cmd+[")), ("Відкрий нову вкладку.", .press("cmd+t")), ("закрий вкладку", .press("cmd+w")),

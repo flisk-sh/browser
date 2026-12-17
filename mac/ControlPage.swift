@@ -249,7 +249,7 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
         }
         func key(_ x: URL?) -> String { (x?.host ?? "") + (x?.path ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "?" + (x?.query ?? "") }
         if key(app.tab.web.url) == key(u) || opened == u { throw ControlError("That page is open already. Use what is on it.") }
-        opened = u
+        opened = u; backHere(app)
         if app.tab.web.url == nil, app.tabURL(app.tab).isEmpty { app.load(u) } else { app.addTab(url: u) }   // an empty new tab is used, not left behind
         return nil
     }
@@ -289,7 +289,14 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
         }
     }
 
-    /// Opens an app, and an address in it. Replaced by the self-test.
+    /// The request goes on in a tab of this window, so the other app is no longer where clicks and addresses belong.
+    @MainActor private func backHere(_ app: App) {
+        if outside != nil || (stay != nil && !NSApp.isActive) { ControlPage.comeBack(app) }
+        outside = nil; stay = nil
+    }
+    /// Brings this window to the front. Replaced by the self-test, like the two below.
+    static var comeBack: (App) -> Void = { app in NSApp.activate(ignoringOtherApps: true); app.window.makeKeyAndOrderFront(nil) }
+    /// Opens an app, and an address in it.
     static var launch: (URL, URL?) async throws -> Void = { app, link in
         let c = NSWorkspace.OpenConfiguration()
         if let link = link { _ = try await NSWorkspace.shared.open([link], withApplicationAt: app, configuration: c) } else { _ = try await NSWorkspace.shared.openApplication(at: app, configuration: c) }
@@ -306,14 +313,14 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
             let host = URL(string: app.tabURL(t))?.host?.lowercased() ?? ""
             return t.title.lowercased().contains(q) || host.split(separator: ".").contains { $0 == q.replacingOccurrences(of: " ", with: "") }
         }
-        if let t = app.visible.first(where: { hit($0) && $0 !== app.tab }), let i = app.idx(t.id) { stay = nil; app.show(i); return nil }
+        if let t = app.visible.first(where: { hit($0) && $0 !== app.tab }), let i = app.idx(t.id) { backHere(app); app.show(i); return nil }
         if let mac = controlMacApp(name) {
             do { try await ControlPage.launch(mac, nil) } catch { throw ControlError("I could not open \(ControlPage.title(mac)).") }
             outside = mac; stay = mac
             return "Opened \(ControlPage.title(mac))."
         }
         if let other = outside ?? stay, ControlPage.opensLinks(other), let u = searchURL(name) { return try await go(u, app).map { _ in "Searched the web for \"\(name)\" in \(ControlPage.title(other))." } }
-        app.addTab(url: searchURL(name))
+        backHere(app); app.addTab(url: searchURL(name))
         return "Searched the web for \"\(name)\"."
     }
 

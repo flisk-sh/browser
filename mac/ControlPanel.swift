@@ -200,7 +200,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         focusWatch = root.window?.observe(\.firstResponder, options: [.new]) { [weak self] w, _ in self?.keepFocus(w.firstResponder) }
         // The microphone is on only while this window is the one in use. Coming back, for example from System Settings, listens again.
         let nc = NotificationCenter.default
-        windowWatch = [nc.addObserver(forName: NSWindow.didResignKeyNotification, object: root.window, queue: .main) { [weak self] _ in self?.leftWindow() },
+        windowWatch = [nc.addObserver(forName: NSWindow.didResignKeyNotification, object: root.window, queue: .main) { [weak self] _ in self?.leftWindow(true) },
                        nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: root.window, queue: .main) { [weak self] _ in self?.listen() },
                        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in self?.leftWindow() }]
         let w = widthAnchor.constraint(equalToConstant: 420); w.priority = .defaultHigh
@@ -328,8 +328,8 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     static var inFront: () -> URL? = { NSWorkspace.shared.frontmostApplication?.bundleURL }
     private var followed: Bool { page?.stay.map { $0.standardizedFileURL == ControlPanel.inFront()?.standardizedFileURL } ?? false }
     /// In any other app, and in any other window, the microphone is off.
-    private func leftWindow() {
-        guard window?.isKeyWindow != true else { return }
+    private func leftWindow(_ sure: Bool = false) {
+        guard sure || window?.isKeyWindow != true else { return }
         guard page?.stay != nil else { return mute() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in   // the other app needs a moment to come to the front
             guard let self = self, self.window?.isKeyWindow != true else { return }
