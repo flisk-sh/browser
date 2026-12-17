@@ -218,6 +218,7 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
 
     @MainActor private func act(_ action: ControlAction) async throws -> String? {
         guard let app = app, let tab = readTab, app.tabs.indices.contains(app.cur), app.tab === tab else { throw ControlError("You moved to another tab, so I stopped.") }
+        if let other = outside, case .press("cmd+t") = action, ControlPage.opensLinks(other) { return "An address opens in a new tab of \(ControlPage.title(other)) by itself." }
         if outside != nil {   // what follows was meant for the other app, not for this page
             switch action { case .click, .type, .scroll, .press: throw ControlError("That app is outside this browser, so I can only open it or an address in it."); default: break }
         }
@@ -245,7 +246,8 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
         }
         func key(_ x: URL?) -> String { (x?.host ?? "") + (x?.path ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "?" + (x?.query ?? "") }
         if key(app.tab.web.url) == key(u) || opened == u { throw ControlError("That page is open already. Use what is on it.") }
-        opened = u; app.addTab(url: u)
+        opened = u
+        if app.tab.web.url == nil, app.tabURL(app.tab).isEmpty { app.load(u) } else { app.addTab(url: u) }   // an empty new tab is used, not left behind
         return nil
     }
 

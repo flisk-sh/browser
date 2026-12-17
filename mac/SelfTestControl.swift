@@ -293,7 +293,7 @@ extension SelfTest {
                 let tabs = app.tabs.count
                 say(p, "Open Google Chrome.") {
                     guard seen.what == ["Google Chrome"], app.tabs.count == tabs, p.lines.contains(where: { $0.contains("Opened Google Chrome.") }) else { return finish(.fail("opened \(seen.what), \(p.lines)")) }
-                    ControlPanel.testPlanner = FixedPlan { _ in [.open(app: "Chrome"), .openURL("https://github.com/"), .done("Done.")] }
+                    ControlPanel.testPlanner = FixedPlan { _ in [.open(app: "Chrome"), .press("cmd+t"), .openURL("https://github.com/"), .done("Done.")] }
                     say(p, "open chrome and go to github") {
                         guard seen.what.suffix(2) == ["Google Chrome", "Google Chrome github.com"], app.tabs.count == tabs else { return finish(.fail("opened \(seen.what), tabs \(app.tabs.count - tabs)")) }
                         ControlPanel.testPlanner = FixedPlan { _ in [.open(app: "No Such Thing"), .done("Opened No Such Thing.")] }
@@ -305,12 +305,24 @@ extension SelfTest {
                 }
             }
         }
+        register("control-new-tab-then-address-makes-one-tab") { app, done in
+            withControl(app, done) { p in
+                let tabs = app.tabs.count
+                ControlPanel.testPlanner = FixedPlan { _ in [.press("cmd+t"), .openURL("http://127.0.0.1:9/a"), .done("Done.")] }
+                say(p, "show 127.0.0.1 please") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { done(app.tabs.count == tabs + 1 && app.tab.loadID > 0 ? .pass("the address went into the new tab") : .fail("\(app.tabs.count - tabs) new tabs, \(p.lines)")) }
+                }
+            }
+        }
         register("control-asks-only-about-addresses-that-matter") { app, done in
             let s = ControlScreen(app: "a.test", bundleID: "a", window: "", elements: [])
             func free(_ u: String) -> Bool { if case .allow = controlJudge(.openURL(u), on: s, request: "\u{0437}\u{043D}\u{0430}\u{0439}\u{0434}\u{0438}") { return true } else { return false } }
             let fine = ["https://www.google.com/maps/dir/Zevenbergen/Den+Haag", "https://www.google.com/search?q=weather", "https://www.youtube.com", "https://www.youtube.com/results?search_query=a", "https://uk.wikipedia.org/wiki/A", "https://github.com"]
             let ask = ["https://www.google.com/url?q=https://evil.test", "https://www.google.com/amp/s/evil.test", "https://www.google.com/search?q=a&btnI=1", "https://www.google.com/maps/dir/../../url", "https://google.com.evil.test/search?q=a", "https://evil.test/", "http://www.google.com/search?q=a", "https://github.com/a/b", "https://www.youtube.com/redirect?q=evil.test", "https://evil.test/.wikipedia.org", "https://www.google.com/maps?q=a", "https://me@google.com/"]
             let wrong = fine.filter { !free($0) } + ask.filter(free)
+            guard controlWebLink("docs.new") == "https://docs.new", controlWebLink("flisk.si/docs?a=1") == "https://flisk.si/docs?a=1",
+                  ["javascript:alert(1)", "me@evil.test", "a:b@evil.test", "https://docs.new", "file:///etc/hosts", "evil.test:80@x.test", "docs"].allSatisfy({ controlWebLink($0) == $0 }),
+                  case .allow = controlJudge(.openURL(controlWebLink("docs.new")), on: s, request: "Open new tab, docs.new.") else { return done(.fail("an address without https")) }
             done(wrong.isEmpty ? .pass("searches, routes and known front pages open at once, the rest asks") : .fail("\(wrong)"))
         }
         register("control-says-why-it-cannot-hear") { app, done in
