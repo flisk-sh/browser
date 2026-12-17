@@ -6,5 +6,5 @@ cd "$(dirname "$0")"
 out="${OUT:-build/voice}"
 mkdir -p "$out"
 swiftc -swift-version 5 ControlTypes.swift ControlModel.swift ControlLoop.swift ControlGate.swift ControlInstant.swift \
-  ControlVoice.swift ControlClaude.swift voice-test/main.swift -o "$out/voice-test"
+  ControlVoice.swift ControlClaude.swift ControlProviders.swift voice-test/main.swift -o "$out/voice-test"
 exec "$out/voice-test" "$@"

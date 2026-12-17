@@ -4,35 +4,41 @@ import WebKit
 // Control's panel: the waveform button in the toolbar opens it over the page. Press the microphone (or Control+Option+Space)
 // once and talk, or type. Spoken words go to Flisk to become text. Simple commands ("scroll down", "click Archive",
 // "open github.com") need no AI. For everything else the open page is sent, as text, to the AI chosen in the panel's menu:
-// Flisk's free one unless the person picks another. A private window uses neither the microphone nor an AI.
+// Flisk's free one unless the person picks another service or model. A private window uses neither the microphone nor an AI.
 
 // MARK: which AI
 
 enum ControlAI: String, CaseIterable {
-    case off, flisk, login, claude, ollama
+    case off, flisk, login, claude, openai, openrouter, zen, go, fireworks, bedrock, ollama
     static let aiKey = "control.ai", ollamaKey = "control.ollamaModel"
-    static let claudeModel = "claude-haiku-5-5"
 
     static var chosen: ControlAI {
         get { ControlAI(rawValue: UserDefaults.standard.string(forKey: aiKey) ?? "") ?? .flisk }   // works for everyone, no key
         set { UserDefaults.standard.set(newValue.rawValue, forKey: aiKey) }
     }
     var title: String { L("control.ai_\(rawValue)") }
+    /// The service behind it, or nil for no AI and the two that are programs on this Mac.
+    var provider: ControlProvider? {
+        switch self {
+        case .flisk: return .flisk
+        case .claude: return .claude
+        case .off, .login, .ollama: return nil
+        default: return ControlProvider.keyed.first { $0.id == rawValue }
+        }
+    }
 
     /// The same files the Flisk Control app uses, so a key added in one is there in the other. Folder 0700, files 0600.
     private static let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".flisk-control")
     private var keyFile: URL? {
-        switch self { case .flisk: return ControlAI.dir.appendingPathComponent("key"); case .claude: return ControlAI.dir.appendingPathComponent("claude-key"); default: return nil }
+        provider == nil ? nil : ControlAI.dir.appendingPathComponent(self == .flisk ? "key" : rawValue + "-key")
     }
     func removeKey() { if let f = keyFile { try? FileManager.default.removeItem(at: f) } }
-    /// What the person saved: a key, or the model name for Ollama.
-    var secret: String {
-        if self == .ollama { return UserDefaults.standard.string(forKey: ControlAI.ollamaKey) ?? "" }
-        return keyFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    var key: String {
+        keyFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
     func save(_ value: String) -> Bool {
         let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let u = keyFile else { UserDefaults.standard.set(v, forKey: ControlAI.ollamaKey); return true }
+        guard let u = keyFile else { return false }
         try? FileManager.default.createDirectory(at: ControlAI.dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let fd = Darwin.open(u.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
         guard fd >= 0 else { return false }
@@ -40,18 +46,43 @@ enum ControlAI: String, CaseIterable {
         fchmod(fd, 0o600)
         return Array(v.utf8).withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } == v.utf8.count
     }
-    var config: ControlModelConfig? {
-        if self == .login { return .claudeLogin }
-        let s = secret
-        guard self == .flisk || !s.isEmpty else { return nil }
-        switch self {
-        case .off, .login: return nil
-        case .flisk: return ControlModelConfig(baseURL: s.isEmpty ? ControlModelConfig.fliskGuestURL : ControlModelConfig.fliskBaseURL, model: ControlModelConfig.fliskModel, key: s)
-        case .claude: return ControlModelConfig(baseURL: URL(string: "https://api.anthropic.com")!, model: ControlAI.claudeModel, key: s)
-        case .ollama:   // always this Mac; BROWSER_CONTROL_OLLAMA_PORT is for tests and for an Ollama on another port
-            let port = Int(ProcessInfo.processInfo.environment["BROWSER_CONTROL_OLLAMA_PORT"] ?? "") ?? 11434
-            return ControlModelConfig(baseURL: URL(string: "http://127.0.0.1:\(port)") ?? URL(string: "http://127.0.0.1:11434")!, model: s, key: "")
+    /// Suggested models. The service's own list is added when it answers.
+    var suggested: [String] { self == .login ? ControlProvider.claudeLoginModels : provider?.models ?? [] }
+    private var modelKey: String { self == .ollama ? ControlAI.ollamaKey : "control.model.\(rawValue)" }
+    /// The model picked, or the usual one. Empty when the person has to pick.
+    var model: String {
+        get {
+            let saved = UserDefaults.standard.string(forKey: modelKey)?.trimmingCharacters(in: .whitespaces) ?? ""
+            return saved.isEmpty ? suggested.first ?? "" : saved
         }
+        nonmutating set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: modelKey) }
+    }
+    /// BROWSER_CONTROL_OLLAMA_PORT is for tests and for an Ollama on another port. Always this Mac.
+    static var ollamaURL: URL {
+        let port = Int(ProcessInfo.processInfo.environment["BROWSER_CONTROL_OLLAMA_PORT"] ?? "") ?? 11434
+        return URL(string: "http://127.0.0.1:\(port)") ?? URL(string: "http://127.0.0.1:11434")!
+    }
+    var config: ControlModelConfig? {
+        let model = model, key = key
+        switch self {
+        case .off: return nil
+        case .login: return .claudeLogin(model: model)
+        case .flisk:   // no key: the free AI. Only the agent model takes Anthropic Messages, the others go over chat completions.
+            let agent = model == ControlModelConfig.fliskModel
+            if key.isEmpty { return agent ? ControlModelConfig(baseURL: ControlModelConfig.fliskGuestURL, model: model, key: "") : nil }
+            return ControlModelConfig(baseURL: agent ? ControlModelConfig.fliskBaseURL : URL(string: ControlProvider.flisk.base)!, model: model, key: key, chat: !agent)
+        case .claude: return key.isEmpty ? nil : ControlModelConfig(baseURL: URL(string: "https://api.anthropic.com")!, model: model, key: key)
+        case .ollama: return model.isEmpty ? nil : ControlModelConfig(baseURL: ControlAI.ollamaURL, model: model, key: "")
+        default:
+            guard !key.isEmpty, !model.isEmpty, let base = provider.flatMap({ URL(string: $0.base) }) else { return nil }
+            return ControlModelConfig(baseURL: base, model: model, key: key, chat: true)
+        }
+    }
+    /// Where this one says which models it has, and the key to ask with. nil when there is nothing to ask.
+    var modelList: (URL, String)? {
+        if self == .ollama { return (ControlAI.ollamaURL.appendingPathComponent("api/tags"), "") }
+        guard let p = provider, !key.isEmpty || self == .openrouter, let url = URL(string: p.base + "/models") else { return nil }
+        return (url, key)
     }
 }
 
@@ -363,7 +394,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
             }
             return
         }
-        if ControlAI.chosen == .login, ControlPanel.testPlanner == nil { ControlModel.warmClaude() }
+        if ControlAI.chosen == .login, ControlPanel.testPlanner == nil { ControlModel.warmClaude(model: ControlAI.login.model) }
         do {
             try ear.start(onPartial: { [weak self] t in self?.fromVoice = true; self?.field.stringValue = t },
                           onTurn: { [weak self] t in guard let s = self else { return }; s.mute(); s.field.stringValue = ""; s.turn(t) },
@@ -453,13 +484,28 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         m.addItem(withTitle: L("control.privacy"), action: nil, keyEquivalent: "")
         return m
     }
-    /// Claude with the sign-in it already has on this Mac: nothing to type.
+    /// A box for the model: type any name, or pick one. The list grows when the service says what it has.
+    private func modelBox(_ a: ControlAI) -> NSComboBox {
+        let box = NSComboBox(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
+        box.addItems(withObjectValues: a.suggested); box.stringValue = a.model
+        box.placeholderString = L("control.model_hint"); box.numberOfVisibleItems = 14
+        if let (url, key) = a.modelList {
+            Task { @MainActor [weak box] in
+                let found = await ControlProvider.list(url, key: key)
+                box?.addItems(withObjectValues: found.filter { !a.suggested.contains($0) })
+            }
+        }
+        return box
+    }
+    /// Claude with the sign-in it already has on this Mac: no key, only which model.
     private func pickLogin(_ w: NSWindow) {
         let alert = NSAlert()
         alert.messageText = ControlAI.login.title; alert.informativeText = L("control.setup_login")
         alert.addButton(withTitle: L("control.use")); alert.addButton(withTitle: L("dlg.cancel"))
+        let box = modelBox(.login); alert.accessoryView = box
         alert.beginSheetModal(for: w) { [weak self] r in
             guard r == .alertFirstButtonReturn else { return }
+            ControlAI.login.model = box.stringValue
             Task { @MainActor in
                 switch await ClaudeLogin.shared.state() {
                 case .missing: self?.add(ClaudeLogin.missing, Theme.bad)
@@ -474,17 +520,27 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         if a == .off { ControlAI.chosen = .off; return }
         if a == .login { pickLogin(w); return }
         let alert = NSAlert()
-        alert.messageText = a.title; alert.informativeText = L("control.setup_\(a.rawValue)")
+        alert.messageText = a.title
+        alert.informativeText = ControlProvider.keyed.contains { $0.id == a.rawValue }
+            ? L("control.setup_key", ["name": a.provider?.title ?? "", "page": a.provider?.keyPage ?? ""]) : L("control.setup_\(a.rawValue)")
         alert.addButton(withTitle: L("control.use")); alert.addButton(withTitle: L("dlg.cancel"))
-        let f = a == .ollama ? NSTextField(string: a.secret) : NSSecureTextField(string: "")
-        f.placeholderString = a == .ollama ? L("control.ollama_hint") : L(!a.secret.isEmpty ? "control.key_saved" : a == .flisk ? "control.key_optional" : "control.key_hint")
-        f.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
-        alert.accessoryView = f; alert.window.initialFirstResponder = f
-        if a != .ollama, !a.secret.isEmpty { alert.addButton(withTitle: L("control.remove_key")) }
+        let box = modelBox(a)
+        var field: NSSecureTextField?
+        if a.provider != nil {
+            let f = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+            f.placeholderString = L(!a.key.isEmpty ? "control.key_saved" : a == .flisk ? "control.key_optional" : "control.key_hint")
+            box.setFrameOrigin(NSPoint(x: 0, y: 32))
+            let both = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 58))
+            both.addSubview(box); both.addSubview(f); alert.accessoryView = both
+            field = f
+        } else { alert.accessoryView = box }
+        alert.window.initialFirstResponder = field ?? box
+        if !a.key.isEmpty { alert.addButton(withTitle: L("control.remove_key")) }
         alert.beginSheetModal(for: w) { [weak self] r in
             if r == .alertThirdButtonReturn { a.removeKey(); self?.add(L("control.key_removed"), Theme.ok); return }
             guard r == .alertFirstButtonReturn else { return }
-            if !f.stringValue.isEmpty, !a.save(f.stringValue) { self?.add(L("control.key_failed"), Theme.bad); return }
+            if let typed = field?.stringValue, !typed.isEmpty, !a.save(typed) { self?.add(L("control.key_failed"), Theme.bad); return }
+            a.model = box.stringValue
             guard a.config != nil else { self?.add(L("control.key_missing"), Theme.bad); return }
             ControlAI.chosen = a
             self?.add(L("control.ai_on", ["name": a.title]), Theme.ok)

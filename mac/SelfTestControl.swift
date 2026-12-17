@@ -551,6 +551,31 @@ extension SelfTest {
                 done(i?.state == .on && c == .claudeLogin && c?.key.isEmpty == true ? .pass("in the menu, with no key") : .fail("menu \(i?.state.rawValue ?? -9), \(String(describing: c))"))
             }
         }
+        register("control-every-service-has-a-model-and-chat-answers-are-read") { _, done in
+            var bad: [String] = []
+            let d = UserDefaults.standard
+            for a in ControlAI.allCases where ControlProvider.keyed.contains(where: { $0.id == a.rawValue }) {
+                let had = a.key
+                if had.isEmpty, a.config != nil { bad.append("\(a.rawValue) is ready with no key") }
+                if had.isEmpty, !a.save("test-key") { bad.append("\(a.rawValue) key not saved") }
+                a.model = "m-\(a.rawValue)"
+                let c = a.config
+                if c?.chat != true || c?.model != "m-\(a.rawValue)" || c?.baseURL.absoluteString != a.provider?.base { bad.append("\(a.rawValue): \(String(describing: c))") }
+                d.removeObject(forKey: "control.model.\(a.rawValue)")
+                if had.isEmpty { a.removeKey() }
+            }
+            let ids = ControlProvider.modelIDs(in: Data("{\"data\":[{\"id\":\"b\"},{\"id\":\"a\"},{\"id\":\"whisper-1\"}]}".utf8))
+            if ids != ["a", "b"] { bad.append("ids \(ids)") }
+            let stub = URLSessionConfiguration.ephemeral; stub.protocolClasses = [ControlChatStub.self]
+            let model = ControlModel(config: ControlModelConfig(baseURL: URL(string: "https://api.openai.com/v1")!, model: "gpt-x", key: "K", chat: true), session: URLSession(configuration: stub))
+            let screen = ControlScreen(app: "t", bundleID: "t", window: "t", elements: [ControlElement(id: 7, role: "button", label: "Send")])
+            Task { @MainActor in
+                let got = (try? await model.next(request: "send it", screen: screen, history: [])) ?? []
+                if got != [.click(7)] { bad.append("answer \(got)") }
+                if ControlChatStub.path != "/v1/chat/completions" || ControlChatStub.auth != "Bearer K" { bad.append("asked \(ControlChatStub.path) \(ControlChatStub.auth)") }
+                done(bad.isEmpty ? .pass("every service needs its key, takes a model and speaks chat") : .fail(bad.joined(separator: "; ")))
+            }
+        }
         register("control-private-window-never-uses-an-ai") { _, done in
             let w = PrivateWindowController.openNew(url: nil), a = w.app
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -576,5 +601,21 @@ extension SelfTest {
                 }
             }
         }
+    }
+}
+
+/// Answers one chat completions request, without the network.
+final class ControlChatStub: URLProtocol {
+    nonisolated(unsafe) static var path = "", auth = ""
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        ControlChatStub.path = request.url?.path ?? ""; ControlChatStub.auth = request.value(forHTTPHeaderField: "authorization") ?? ""
+        let text = "<think>{}</think>{\"steps\":[{\"do\":\"click\",\"id\":7}]}"
+        let body = (try? JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": text]]]])) ?? Data()
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
     }
 }

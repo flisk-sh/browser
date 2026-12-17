@@ -13,7 +13,7 @@ final class ClaudeLogin: @unchecked Sendable {
 
   private let bin: @Sendable () -> String?, keep: TimeInterval, limit: TimeInterval
   private let lock = NSLock()
-  private var spare: (system: String, run: ClaudeRun)?, expiry: DispatchWorkItem?
+  private var spare: (system: String, model: String, run: ClaudeRun)?, expiry: DispatchWorkItem?
 
   /// keep: how long an unused one may wait. limit: how long an answer may take.
   init(bin: @escaping @Sendable () -> String? = { ClaudeLogin.find() }, keep: TimeInterval = 90, limit: TimeInterval = 45) {
@@ -47,11 +47,11 @@ final class ClaudeLogin: @unchecked Sendable {
   }
 
   /// Starts one now, so the next question is answered sooner.
-  func warm(system: String) {
+  func warm(system: String, model: String = "haiku") {
     lock.lock(); defer { lock.unlock() }
-    if spare?.system != system || spare?.run.alive != true {
+    if spare?.system != system || spare?.model != model || spare?.run.alive != true {
       spare?.run.stop()
-      spare = bin().flatMap { try? ClaudeRun(bin: $0, system: system) }.map { (system, $0) }
+      spare = bin().flatMap { try? ClaudeRun(bin: $0, system: system, model: model) }.map { (system, model, $0) }
     }
     expiry?.cancel()
     let w = DispatchWorkItem { [weak self] in self?.cool() }
@@ -60,17 +60,17 @@ final class ClaudeLogin: @unchecked Sendable {
   func cool() { lock.lock(); let s = spare; spare = nil; expiry?.cancel(); lock.unlock(); s?.run.stop() }
 
   /// One question, one fresh conversation.
-  func ask(_ text: String, system: String) async throws -> String {
-    guard let run = try take(system) else { throw ControlError(Self.missing) }
-    warm(system: system)                        // a longer request asks again after its first steps
+  func ask(_ text: String, system: String, model: String = "haiku") async throws -> String {
+    guard let run = try take(system, model) else { throw ControlError(Self.missing) }
+    warm(system: system, model: model)                        // a longer request asks again after its first steps
     return try await run.ask(text, limit: limit)
   }
-  private func take(_ system: String) throws -> ClaudeRun? {
+  private func take(_ system: String, _ model: String) throws -> ClaudeRun? {
     lock.lock(); let s = spare; spare = nil; lock.unlock()
-    if let s, s.system == system, s.run.alive { return s.run }
+    if let s, s.system == system, s.model == model, s.run.alive { return s.run }
     s?.run.stop()
     guard let bin = bin() else { return nil }
-    do { return try ClaudeRun(bin: bin, system: system) } catch { throw ControlError(Self.gone) }
+    do { return try ClaudeRun(bin: bin, system: system, model: model) } catch { throw ControlError(Self.gone) }
   }
 }
 
@@ -94,9 +94,9 @@ private final class ClaudeRun: @unchecked Sendable {
     return u
   }
 
-  init(bin: String, system: String) throws {
+  init(bin: String, system: String, model: String) throws {
     p.executableURL = URL(fileURLWithPath: bin)
-    p.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "haiku", "--effort", "low",
+    p.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", model, "--effort", "low",
                    "--restricted", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--permission-prompts", "none",
                    "--permission-mode", "manual", "--no-session-persistence", "--tools", "", "--system-prompt", system]
     p.environment = Self.environment; p.currentDirectoryURL = Self.folder

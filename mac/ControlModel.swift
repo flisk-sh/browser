@@ -6,13 +6,17 @@ struct ControlModelConfig: Sendable, Equatable {
   var baseURL: URL
   var model: String
   var key: String
-  init(baseURL: URL, model: String, key: String) { self.baseURL = baseURL; self.model = model; self.key = key }
+  /// OpenAI chat completions instead of Anthropic Messages.
+  var chat: Bool
+  init(baseURL: URL, model: String, key: String, chat: Bool = false) { self.baseURL = baseURL; self.model = model; self.key = key; self.chat = chat }
   static let fliskBaseURL = URL(string: "https://inference.flisk.si")!
   static let fliskModel = "flisk-wolf-agent"
   /// Flisk's free AI with no key: a small share a day for each person. A person's own free key raises it.
   static let fliskGuestURL = URL(string: "https://inference.flisk.si/v1/guest")!
   /// The Claude signed in on this Mac (ClaudeLogin.swift). Nothing is ever sent to this address.
-  static let claudeLogin = ControlModelConfig(baseURL: URL(string: "claude-login://this-mac")!, model: "haiku", key: "")
+  static let claudeLogin = ControlModelConfig.claudeLogin(model: "haiku")
+  static func claudeLogin(model: String) -> ControlModelConfig { ControlModelConfig(baseURL: URL(string: "claude-login://this-mac")!, model: model, key: "") }
+  var usesClaudeLogin: Bool { baseURL.scheme == "claude-login" }
 }
 
 // MARK: - The screen as text
@@ -172,34 +176,45 @@ struct ControlModel: ControlPlanner {
   init(config: ControlModelConfig, before: [ControlTalk] = [], session: URLSession = .shared) { self.config = config; self.before = before; self.session = session }
 
   /// Gets the signed-in Claude ready while the person is still talking.
-  static func warmClaude() { DispatchQueue.global().async { ClaudeLogin.shared.warm(system: claudePrompt) } }
+  static func warmClaude(model: String = "haiku") { DispatchQueue.global().async { ClaudeLogin.shared.warm(system: claudePrompt, model: model) } }
 
   func next(request: String, screen: ControlScreen, history: [ControlStep]) async throws -> [ControlAction] {
-    if config == .claudeLogin {
-      let text = try await ClaudeLogin.shared.ask(userMessage(request: request, screen: screen, history: history, before: before), system: claudePrompt)
-      return try actions(from: JSONSerialization.data(withJSONObject: ["content": [["type": "text", "text": text]]]), screen: screen)
+    if config.usesClaudeLogin {
+      let text = try await ClaudeLogin.shared.ask(userMessage(request: request, screen: screen, history: history, before: before), system: claudePrompt, model: config.model)
+      return try actions(from: wrap(text), screen: screen)
     }
     let url = try endpoint()
-    var body: [String: Any] = [
-      "model": config.model,
-      "max_tokens": 1500,
-      "temperature": 0,
-      "system": systemPrompt,
-      "messages": [["role": "user", "content": userMessage(request: request, screen: screen, history: history, before: before)]],
-    ]
-    if url.host == "api.anthropic.com" { body["temperature"] = nil }   // newer Claude models refuse it
+    let asked = userMessage(request: request, screen: screen, history: history, before: before)
+    // Flisk's own models and local ones get the short rules. The big ones get the fuller rules.
+    let small = url.host == "inference.flisk.si" || url.scheme == "http"
+    let system = small ? systemPrompt : claudePrompt
+    var body: [String: Any]
+    if config.chat {
+      // No temperature: several reasoning models refuse it. Room for their thinking before the answer.
+      body = ["model": config.model, "messages": [["role": "system", "content": system], ["role": "user", "content": asked]]]
+      body[url.host == "api.openai.com" ? "max_completion_tokens" : "max_tokens"] = 4000
+    } else {
+      body = ["model": config.model, "max_tokens": 1500, "temperature": 0, "system": system, "messages": [["role": "user", "content": asked]]]
+      if url.host == "api.anthropic.com" { body["temperature"] = nil }   // newer Claude models refuse it
+    }
     var req = URLRequest(url: url, timeoutInterval: 45)
     req.httpMethod = "POST"
     req.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
     req.setValue("application/json", forHTTPHeaderField: "content-type")
-    req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-    if !config.key.isEmpty { req.setValue(config.key, forHTTPHeaderField: "x-api-key") }
+    if config.chat {
+      if !config.key.isEmpty { req.setValue("Bearer " + config.key, forHTTPHeaderField: "authorization") }
+    } else {
+      req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+      if !config.key.isEmpty { req.setValue(config.key, forHTTPHeaderField: "x-api-key") }
+    }
 
     let (data, response) = try await send(req)
     guard let http = response as? HTTPURLResponse else { throw ControlError(Text.unreadable) }
     guard (200..<300).contains(http.statusCode) else { throw failure(status: http.statusCode, body: data) }
-    return try actions(from: data, screen: screen)
+    return try actions(from: config.chat ? wrap(chatText(data)) : data, screen: screen)
   }
+
+  private func wrap(_ text: String) throws -> Data { try JSONSerialization.data(withJSONObject: ["content": [["type": "text", "text": text]]]) }
 
   private func endpoint() throws -> URL {
     guard var parts = URLComponents(url: config.baseURL, resolvingAgainstBaseURL: false),
@@ -215,14 +230,15 @@ struct ControlModel: ControlPlanner {
     parts.user = nil; parts.password = nil; parts.query = nil; parts.fragment = nil
     var path = parts.path
     while path.hasSuffix("/") { path.removeLast() }
-    parts.path = path + (path.hasSuffix("/v1") || path.hasSuffix("/v1/guest") ? "/messages" : "/v1/messages")
+    let api = config.chat ? "/chat/completions" : "/messages"
+    parts.path = path + (path.hasSuffix("/v1") || path.hasSuffix("/v1/guest") ? api : "/v1" + api)
     guard let url = parts.url else { throw ControlError("The model address is not valid.") }
     return url
   }
 
   /// One call with a hard 45 second limit. Never leaves the host it was sent to, because the key rides along.
   private func send(_ req: URLRequest) async throws -> (Data, URLResponse) {
-    let guardRedirects = SameHost(origin: req.url!)
+    let guardRedirects = ControlSameHost(origin: req.url!)
     do {
       return try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
         group.addTask { try await session.data(for: req, delegate: guardRedirects) }
@@ -249,8 +265,10 @@ struct ControlModel: ControlPlanner {
   private func failure(status: Int, body: Data) -> ControlError {
     switch status {
     case 401, 403:
-      if config.baseURL.host == "api.anthropic.com" { return ControlError("Anthropic did not accept the key. Put a new one in from the gear menu.") }
+      if let name = ControlProvider.name(of: config.baseURL.host ?? "") { return ControlError("\(name) did not accept the key. Put a new one in from the gear menu.") }
       return ControlError("Flisk did not accept the key. Remove it from the gear menu, or get a free one at https://inference.flisk.si.")
+    case 402, 429 where ControlProvider.name(of: config.baseURL.host ?? "") != nil && config.chat:
+      return ControlError("\(ControlProvider.name(of: config.baseURL.host ?? "") ?? "The service") says too many requests, or there is no credit left. Wait a moment, or pick another AI.")
     case 429:
       // Only used to tell the two causes apart. The upstream text itself is never shown.
       let said = errorText(body)
@@ -286,7 +304,7 @@ private enum Text {
   static let timeout = "The model took longer than 45 seconds. Try again, or use a faster model."
 }
 
-private final class SameHost: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class ControlSameHost: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   let origin: URL
   init(origin: URL) { self.origin = origin }
   func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -299,6 +317,16 @@ private final class SameHost: NSObject, URLSessionTaskDelegate, @unchecked Senda
 }
 
 // MARK: - The answer
+
+/// The text of a chat completions reply, without the thinking some models put in front of it.
+private func chatText(_ data: Data) throws -> String {
+  guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let message = (root["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any] else { throw ControlError(Text.unreadable) }
+  var text = message["content"] as? String
+    ?? (message["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n") ?? ""
+  while let a = text.range(of: "<think>"), let b = text.range(of: "</think>", range: a.upperBound..<text.endIndex) { text.removeSubrange(a.lowerBound..<b.upperBound) }
+  return text
+}
 
 /// Lenient on form, strict on content: a tool call, or JSON in plain text or a code fence, ids as numbers or strings,
 /// unknown steps skipped. A step that names an id not on the screen ends the plan there. Nothing is ever made up.
