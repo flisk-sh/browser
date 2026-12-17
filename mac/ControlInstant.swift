@@ -14,6 +14,9 @@ func controlInstant(_ heard: String, screen: ControlScreen?) -> ControlAction? {
   return nil
 }
 
+/// The web address in "maps.google.com" or "flisk dot si", or nil when it is not one.
+func controlAddress(_ s: String) -> String? { if case .openURL(let u)? = opening(s) { return u } else { return nil } }
+
 /// A complete simple command: nothing more needs to be said.
 func controlIsWhole(_ heard: String) -> Bool { fixed[collapse(cleanTail(stripLead(heard))).lowercased()] != nil }
 

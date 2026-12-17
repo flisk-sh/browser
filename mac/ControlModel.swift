@@ -11,6 +11,8 @@ struct ControlModelConfig: Sendable, Equatable {
   static let fliskModel = "flisk-wolf-agent"
   /// Flisk's free AI with no key: a small share a day for each person. A person's own free key raises it.
   static let fliskGuestURL = URL(string: "https://inference.flisk.si/v1/guest")!
+  /// The Claude signed in on this Mac (ClaudeLogin.swift). Nothing is ever sent to this address.
+  static let claudeLogin = ControlModelConfig(baseURL: URL(string: "claude-login://this-mac")!, model: "haiku", key: "")
 }
 
 // MARK: - The screen as text
@@ -100,6 +102,18 @@ To pick from a choice, type one of its "can be" names into its id. Example: [5] 
 Example. Request: write Sam and send. Screen has [3] field "To" and [7] button "Send".
 {"steps":[{"do":"type","text":"Sam","id":3},{"do":"click","id":7},{"do":"done","text":"Sent."}]}
 """
+/// Claude is more careful than the free model: it waited for an address, and said done before the last step.
+private let claudePrompt = systemPrompt + """
+
+- Fill every field the request gives a value for. "Write hello to Sam" means Sam in the To field and hello in the message. A name is enough, never ask for an address.
+- When the next step needs a screen you cannot see yet, end with the step that opens it and leave out done. You get the new screen and go on.
+- Do every part of the request. After the first part, go on with the next one.
+- Go straight to the result with open_url when you know the address. A route is https://www.google.com/maps/dir/Paris/Lyon and a search is https://www.google.com/search?q=words
+- If the request answers your question or adds to an earlier one that is not finished, do both together.
+- Speech is turned into text by a machine. Read a word that makes no sense as the word it sounds like, such as a place name.
+- Never sign in or create an account unless the person asks for it.
+- Keep the done text under ten words.
+"""
 
 private func describe(_ a: ControlAction) -> String {
   func short(_ s: String, _ n: Int = 40) -> String { tidy(s, n) }
@@ -115,8 +129,16 @@ private func describe(_ a: ControlAction) -> String {
   }
 }
 
-private func userMessage(request: String, screen: ControlScreen, history: [ControlStep]) -> String {
-  var s = "Request: " + tidyRequest(request) + "\n\n<screen>\n" + renderScreen(screen) + "</screen>"
+/// What was said before in the same conversation, and how it ended.
+struct ControlTalk: Sendable { let said: String; var outcome: String }
+
+private func userMessage(request: String, screen: ControlScreen, history: [ControlStep], before: [ControlTalk]) -> String {
+  var s = ""
+  if !before.isEmpty {
+    s = "Earlier in this conversation, oldest first. It shows what the person means now:\n"
+      + before.suffix(4).map { "- Person: \(tidy($0.said, 200))\n  Result: \(tidy($0.outcome, 200))" }.joined(separator: "\n") + "\n\n"
+  }
+  s += "Request: " + tidyRequest(request) + "\n\n<screen>\n" + renderScreen(screen) + "</screen>"
   let recent = history.suffix(maxHistory)
   if !recent.isEmpty {
     s += "\n\nSteps done so far:\n" + recent.map { "- \(describe($0.action)): \(tidy($0.result, 80))" }.joined(separator: "\n")
@@ -134,17 +156,24 @@ private func tidyRequest(_ r: String) -> String {
 
 struct ControlModel: ControlPlanner {
   private let config: ControlModelConfig
-  private let session: URLSession
-  init(config: ControlModelConfig, session: URLSession = .shared) { self.config = config; self.session = session }
+  private let session: URLSession, before: [ControlTalk]
+  init(config: ControlModelConfig, before: [ControlTalk] = [], session: URLSession = .shared) { self.config = config; self.before = before; self.session = session }
+
+  /// Gets the signed-in Claude ready while the person is still talking.
+  static func warmClaude() { DispatchQueue.global().async { ClaudeLogin.shared.warm(system: claudePrompt) } }
 
   func next(request: String, screen: ControlScreen, history: [ControlStep]) async throws -> [ControlAction] {
+    if config == .claudeLogin {
+      let text = try await ClaudeLogin.shared.ask(userMessage(request: request, screen: screen, history: history, before: before), system: claudePrompt)
+      return try actions(from: JSONSerialization.data(withJSONObject: ["content": [["type": "text", "text": text]]]), screen: screen)
+    }
     let url = try endpoint()
     let body: [String: Any] = [
       "model": config.model,
       "max_tokens": 700,
       "temperature": 0,
       "system": systemPrompt,
-      "messages": [["role": "user", "content": userMessage(request: request, screen: screen, history: history)]],
+      "messages": [["role": "user", "content": userMessage(request: request, screen: screen, history: history, before: before)]],
     ]
     var req = URLRequest(url: url, timeoutInterval: 45)
     req.httpMethod = "POST"
@@ -210,14 +239,14 @@ struct ControlModel: ControlPlanner {
       // Only used to tell the two causes apart. The upstream text itself is never shown.
       let said = errorText(body)
       if said.contains("daily") || said.contains("used up") || said.contains("quota") || said.contains("credit") {
-        return ControlError("Today's free AI requests are used up. They start again tomorrow. For more now, add a free key from https://inference.flisk.si, your own Claude key, or a local model.")
+        return ControlError("Today's free AI requests are used up. They start again tomorrow. For more now, add a free key from https://inference.flisk.si, your own Claude, or a local model.")
       }
       if said.contains("minute") || said.contains("too fast") || said.contains("rate limit") {
-        return ControlError("That was too fast. Wait a minute and try again. You can also use your own Claude key or a local model.")
+        return ControlError("That was too fast. Wait a minute and try again. You can also use your own Claude or a local model.")
       }
-      return ControlError("There are too many requests, or today's free allowance is used up. Wait a while, or use your own Claude key or a local model.")
+      return ControlError("There are too many requests, or today's free allowance is used up. Wait a while, or use your own Claude or a local model.")
     case 500...599:
-      return ControlError("The model service is having trouble (error \(status)). Try again in a minute, or use your own Claude key or a local model.")
+      return ControlError("The model service is having trouble (error \(status)). Try again in a minute, or use your own Claude or a local model.")
     default:
       return ControlError("The model service refused the request (error \(status)). Check the address and the model name.")
     }

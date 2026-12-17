@@ -9,7 +9,7 @@ import WebKit
 // MARK: which AI
 
 enum ControlAI: String, CaseIterable {
-    case off, flisk, claude, ollama
+    case off, flisk, login, claude, ollama
     static let aiKey = "control.ai", ollamaKey = "control.ollamaModel"
     static let claudeModel = "claude-haiku-5-5"
 
@@ -40,10 +40,11 @@ enum ControlAI: String, CaseIterable {
         return Array(v.utf8).withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } == v.utf8.count
     }
     var config: ControlModelConfig? {
+        if self == .login { return .claudeLogin }
         let s = secret
         guard self == .flisk || !s.isEmpty else { return nil }
         switch self {
-        case .off: return nil
+        case .off, .login: return nil
         case .flisk: return ControlModelConfig(baseURL: s.isEmpty ? ControlModelConfig.fliskGuestURL : ControlModelConfig.fliskBaseURL, model: ControlModelConfig.fliskModel, key: s)
         case .claude: return ControlModelConfig(baseURL: URL(string: "https://api.anthropic.com")!, model: ControlAI.claudeModel, key: s)
         case .ollama:   // always this Mac; BROWSER_CONTROL_OLLAMA_PORT is for tests and for an Ollama on another port
@@ -117,6 +118,8 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     private var keys: Any?, focusWatch: NSKeyValueObservation?, hadFocus = false
     private var planned = false   // this request went to an AI
     private var askingMac = false
+    private var round = 0         // each request gets one: what an older one still reports is dropped
+    private var talk: [ControlTalk] = []   // this conversation, forgotten when the panel closes
     private(set) var lines: [String] = []
     var isRunning: Bool { task != nil }
     var isAsking: Bool { answer != nil }
@@ -223,7 +226,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         window?.makeFirstResponder(field)
     }
     func hide() {
-        handsFree = false; mute(); cancel(); fix.isHidden = true
+        handsFree = false; mute(); cancel(); fix.isHidden = true; talk = []
         isHidden = true
         app?.toolbar.control.contentTintColor = Theme.text2
         if let a = app, a.tabs.indices.contains(a.cur) { window?.makeFirstResponder(a.tab.web) }
@@ -250,19 +253,22 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         log.arrangedSubviews.forEach { log.removeArrangedSubview($0); $0.removeFromSuperview() }; lines = []; planned = false
         add("\u{201C}" + heard + "\u{201D}", Theme.text2)
         let page = ControlPage(app: app)
-        let loop = ControlLoop(reader: page, runner: page, brain: planner(app), confirm: { [weak self] q in await self?.ask(q) ?? false },
-                               onEvent: { [weak self] e in DispatchQueue.main.async { self?.show(e, page) } })
+        round += 1; let mine = round
+        let loop = ControlLoop(reader: page, runner: page, brain: planner(app), confirm: { [weak self] q in await self?.ask(q, mine) ?? false },
+                               onEvent: { [weak self] e in DispatchQueue.main.async { if self?.round == mine { self?.show(e, page) } } })
+        talk = talk.suffix(4) + [ControlTalk(said: heard, outcome: "not finished")]
         stop.isHidden = false
         task = Task { [weak self] in
             await loop.handle(heard)
             await MainActor.run { if !Task.isCancelled { self?.ended() } }
         }
+        listen()   // go on listening, so the person can add something or say stop
     }
     private func planner(_ app: App) -> ControlPlanner {
         if app.isPrivate { return ControlNoAI(why: L("control.private")) }
         if let t = ControlPanel.testPlanner { return t }
         guard let c = ControlAI.chosen.config else { return ControlNoAI(why: L("control.needs_ai")) }
-        return ControlModel(config: c)
+        return ControlModel(config: c, before: talk)
     }
     private func ended() {
         task = nil; stop.isHidden = true; askRow.isHidden = true
@@ -283,20 +289,21 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         case .thinking: planned = true; add(L("control.thinking"), Theme.text2)
         case .asking(let a): page.point(at: a)
         case .acting(let a): if planned, let s = page.words(for: a) { add(s, Theme.text2) }   // a simple command only needs its result line
-        case .said(let t): add(t)
-        case .finished(let t): if lines.last != t { add("\u{2713} " + t, Theme.ok) }
-        case .failed(let t): add(t, Theme.bad)
+        case .said(let t): add(t); ended(with: t)
+        case .finished(let t): ended(with: t); if lines.last != t { add("\u{2713} " + t, Theme.ok) }
+        case .failed(let t): add(t, Theme.bad); ended(with: t)
         case .stopped: break   // cancel() already said so
         }
     }
+    private func ended(with t: String) { if !talk.isEmpty { talk[talk.count - 1].outcome = t } }
     private func isStopped(_ e: ControlEvent) -> Bool { e == .stopped }
 
     // MARK: yes or no
 
-    private func ask(_ q: String) async -> Bool {
+    private func ask(_ q: String, _ mine: Int) async -> Bool {
         await withCheckedContinuation { c in
             DispatchQueue.main.async { [self] in
-                guard task != nil else { return c.resume(returning: false) }
+                guard task != nil, round == mine else { return c.resume(returning: false) }
                 answer = { c.resume(returning: $0) }
                 question.stringValue = q; askRow.isHidden = false
                 window?.makeFirstResponder(no)   // Return must not say yes by accident
@@ -307,7 +314,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     }
     private func reply(_ ok: Bool) {
         guard let a = answer else { return }
-        mute(); answer = nil; askRow.isHidden = true; a(ok)
+        mute(); answer = nil; askRow.isHidden = true; a(ok); listen()
     }
 
     // MARK: voice
@@ -317,12 +324,12 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
             let t = field.stringValue
             handsFree = false; mute(); field.stringValue = ""
             if !t.isEmpty { turn(t) }
-        } else if !isRunning || isAsking { handsFree = true; field.stringValue = ""; listen() }
+        } else { handsFree = true; field.stringValue = ""; listen() }
     }
     private func listen() {
         // Nothing said or read in a private window is sent anywhere, and hearing needs Flisk.
         if handsFree, app?.isPrivate == true { handsFree = false; if lines.last != L("control.private_mic") { add(L("control.private_mic"), Theme.text2) }; return }
-        guard handsFree, !isHidden, !mic.live, !askingMac, !isRunning || isAsking, field.stringValue.isEmpty else { return }
+        guard handsFree, !isHidden, !mic.live, !askingMac, field.stringValue.isEmpty else { return }
         if ControlPanel.testEar == nil, !ControlVoice.asked {   // the first time, macOS asks the person
             askingMac = true
             Task { @MainActor in
@@ -332,6 +339,7 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
             }
             return
         }
+        if ControlAI.chosen == .login, ControlPanel.testPlanner == nil { ControlModel.warmClaude() }
         do {
             try ear.start(onPartial: { [weak self] t in self?.field.stringValue = t },
                           onTurn: { [weak self] t in guard let s = self else { return }; s.mute(); s.field.stringValue = ""; s.turn(t) },
@@ -348,16 +356,18 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
     /// A page must not be able to speak to Control, or answer its questions: sound in pages pauses while it listens.
     private func quietPages(_ on: Bool) { app?.tabs.forEach { $0.webIfLoaded?.setAllMediaPlaybackSuspended(on) } }
 
-    /// The person said something and paused.
+    /// The person said something and paused. It always counts: as an answer, as stop, or as the next request, also while the last one is still at work.
     private func turn(_ t: String) {
-        let w = t.lowercased().trimmingCharacters(in: CharacterSet.letters.inverted)
-        if isAsking {
-            if ["yes", "yes please", "yes do it", "do it"].contains(w) { reply(true) }
-            else if ["no", "no thanks", "stop", "cancel", "don't"].contains(w) { reply(false) }
-            else { listen() }   // anything else is not an answer
-        } else if ["stop", "stop listening", "never mind"].contains(w) { handsFree = false; add(L("control.paused"), Theme.text2) }
-        else { run(t) }
+        let w = t.lowercased().split { !$0.isLetter && $0 != "'" }.joined(separator: " ")
+        if isAsking, ControlPanel.yesWords.contains(w) { return reply(true) }
+        if isAsking, ControlPanel.noWords.contains(w) || ControlPanel.stopWords.contains(w) { return reply(false) }
+        guard ControlPanel.stopWords.contains(w) else { return run(t) }   // a question that is still open is dropped: nothing is done without a yes
+        if isRunning { cancel(); return listen() }
+        handsFree = false; add(L("control.paused"), Theme.text2)
     }
+    private static let yesWords: Set<String> = ["yes", "yeah", "yep", "yes please", "yes do it", "do it", "ok", "okay", "так", "так так", "ага", "добре", "давай", "так давай", "роби", "да", "да да", "хорошо", "ja", "oui", "sí", "si"]
+    private static let noWords: Set<String> = ["no", "nope", "no thanks", "cancel", "don't", "ні", "не треба", "скасуй", "нет", "не надо", "nee", "nein", "non"]
+    private static let stopWords: Set<String> = ["stop", "stop listening", "never mind", "стоп", "зупинись", "досить", "годі", "хватит", "остановись", "stopp"]
     private func deaf(_ d: ControlDeaf) {
         mute(); field.stringValue = ""
         switch d {
@@ -406,9 +416,26 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         m.addItem(withTitle: L("control.privacy"), action: nil, keyEquivalent: "")
         return m
     }
+    /// Claude with the sign-in it already has on this Mac: nothing to type.
+    private func pickLogin(_ w: NSWindow) {
+        let alert = NSAlert()
+        alert.messageText = ControlAI.login.title; alert.informativeText = L("control.setup_login")
+        alert.addButton(withTitle: L("control.use")); alert.addButton(withTitle: L("dlg.cancel"))
+        alert.beginSheetModal(for: w) { [weak self] r in
+            guard r == .alertFirstButtonReturn else { return }
+            Task { @MainActor in
+                switch await ClaudeLogin.shared.state() {
+                case .missing: self?.add(ClaudeLogin.missing, Theme.bad)
+                case .signedOut: self?.add(ClaudeLogin.signedOut, Theme.bad)
+                case .ready: ControlAI.chosen = .login; self?.add(L("control.ai_on", ["name": ControlAI.login.title]), Theme.ok)
+                }
+            }
+        }
+    }
     @objc private func pickAI(_ i: NSMenuItem) {
         guard let a = (i.representedObject as? String).flatMap(ControlAI.init(rawValue:)), let w = window else { return }
         if a == .off { ControlAI.chosen = .off; return }
+        if a == .login { pickLogin(w); return }
         let alert = NSAlert()
         alert.messageText = a.title; alert.informativeText = L("control.setup_\(a.rawValue)")
         alert.addButton(withTitle: L("control.use")); alert.addButton(withTitle: L("dlg.cancel"))

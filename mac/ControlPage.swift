@@ -177,6 +177,7 @@ enum ControlScript {
 final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Sendable {
     private weak var app: App?
     private weak var readTab: Tab?            // the tab the last read came from: never act on another one
+    private var opened: URL?                  // the last address this request opened, which may have led somewhere else
     private var names: [Int: String] = [:]    // the full names behind the shortened labels
     private static var nextID = 1             // ids are not reused by a later page, so an old id cannot hit a new element
     init(app: App) { self.app = app }
@@ -224,11 +225,18 @@ final class ControlPage: ControlScreenReader, ControlActionRunner, @unchecked Se
             try await page(tab, ["op": "type", "id": into ?? 0, "name": into.flatMap { names[$0] } ?? "", "text": text])
         case .scroll(let d): try await page(tab, ["op": "scroll", "dir": d.rawValue])
         case .press(let combo): try press(combo, app, tab)
-        case .open(let name): open(name, app)
+        case .open(let name): if let s = controlAddress(name), let u = URL(string: s) { try go(u, app) } else { open(name, app) }
         case .openURL(let s):
             guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { throw ControlError("That link does not work.") }
-            app.addTab(url: u)
+            try go(u, app)
         }
+    }
+
+    /// A model that opens the same page again has to use what is on it.
+    @MainActor private func go(_ u: URL, _ app: App) throws {
+        func key(_ x: URL?) -> String { (x?.host ?? "") + (x?.path ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "?" + (x?.query ?? "") }
+        if key(app.tab.web.url) == key(u) || opened == u { throw ControlError("That page is open already. Use what is on it.") }
+        opened = u; app.addTab(url: u)
     }
 
     /// The step in a few words for the panel's log, or nil when there is nothing to show.

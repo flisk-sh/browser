@@ -45,6 +45,7 @@ actor ControlLoop {
     var actionCount = 0
     var last: ControlAction?
     var streak = 0
+    var checkedDone = false         // asked once more after a page was opened and the model said done
     var dirty = false               // the screen may have changed since `cur` was read
   }
 
@@ -97,6 +98,7 @@ actor ControlLoop {
     var lastSaid: String?
     var touchedMac = false
     var appMayChange = false      // an open in this batch means later steps may meet another app
+    var clicked = false
     var firstInBatch = true       // only the first step still matches what the model saw
     for action in actions {
       if Task.isCancelled { return .end(.stopped) }
@@ -104,12 +106,21 @@ actor ControlLoop {
       case .say(let t):
         onEvent(.said(t)); st.history.append(ControlStep(action: action, result: "ok")); lastSaid = t; continue
       case .done(let t):
+        // "Open the map and find a route": a quick model opens the map and says done. Show it the new page once.
+        if appMayChange || clicked, !st.checkedDone, st.brainCalls < Self.maxBrainCalls, hasParts(request) {
+          let now = appMayChange ? nil : await freshRead()   // a click counts only when it led to another page
+          if appMayChange || (now != nil && now?.bundleID != seen.bundleID) {
+            st.checkedDone = true
+            st.history.append(ControlStep(action: action, result: "The new page is open now. Do what is left of the request. If nothing is left, say done."))
+            return .more(nil)
+          }
+        }
         // The answer the person should see and hear is the said text, not a bare "Answered.".
         st.history.append(ControlStep(action: action, result: "ok")); return .end(.finished(lastSaid ?? t))
       default: break
       }
       touchedMac = true
-      defer { firstInBatch = false; if opensApp(action) { appMayChange = true } }
+      defer { firstInBatch = false; if opensApp(action) { appMayChange = true }; if case .click = action { clicked = true } }
 
       if st.actionCount >= Self.maxActions { return .end(.failed(Self.tooMany)) }
       // Repeating a key or a scroll is normal ("down three times"); repeating a click, typing or opening is a stuck model.
@@ -277,6 +288,11 @@ private func usesFocus(_ a: ControlAction) -> Bool {
 private func sameFocus(_ a: ControlScreen, _ b: ControlScreen) -> Bool {
   let x = a.elements.first { $0.focused }, y = b.elements.first { $0.focused }
   return (x == nil && y == nil) || same(x, y)
+}
+
+/// More than one thing was asked, as far as the words show. A wrong yes only costs one more look.
+private func hasParts(_ request: String) -> Bool {
+  request.range(of: #",|\b(and|then|after|і|й|та|потім|щоб|и|потом|затем|en|dan|und|dann|et|puis|y|luego|e|poi)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
 }
 
 private func opensApp(_ a: ControlAction) -> Bool {

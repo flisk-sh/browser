@@ -59,8 +59,8 @@ struct ControlEars {
       if voiced < 8 { if silence >= 0.6 { clear() }; return false }   // a click or a knock
       covered = true; asked = clip.count; return true
     }
-    // While they talk: first after a second, then less and less often.
-    if run >= 2, voiced >= 8, clip.count >= max(asked + Self.rate * 6 / 5, asked * 3 / 2) { asked = clip.count; return true }
+    // While they talk: after two seconds, then less and less often, because every piece counts for the daily limit.
+    if run >= 2, voiced >= 8, clip.count >= max(Self.rate * 2, asked * 5 / 2) { asked = clip.count; return true }
     return false
   }
 }
@@ -72,6 +72,13 @@ func controlWav(_ s: [Int16]) -> Data {
   var d = Data("RIFF".utf8) + le(36 + n) + Data("WAVEfmt ".utf8) + le(UInt32(16)) + le(UInt16(1)) + le(UInt16(1))
   d += le(rate) + le(rate * 2) + le(UInt16(2)) + le(UInt16(16)) + Data("data".utf8) + le(n)
   return d + sound
+}
+
+/// Whisper was trained on films: for noise it can write their closing credits. No request sounds like these.
+func controlMadeUp(_ t: String) -> Bool {
+  let credits = #"dimatorzok|amara\.org|subtitles by|(thanks|thank you) for watching|дякую за перегляд|спасибо за просмотр|продолжение следует|редактор субтитров|субтитр\S* (созда|сдела|подготов|підготу|делал)"#
+  return t.range(of: credits, options: [.regularExpression, .caseInsensitive]) != nil
+    || t.range(of: #"^\W*(thank you|thanks|you|bye|дякую|спасибо)\W*$"#, options: [.regularExpression, .caseInsensitive]) != nil
 }
 
 /// Turns sound into words while the person talks, and says when they are done. The clock is the sound itself, so tests need no waiting.
@@ -102,8 +109,9 @@ func controlWav(_ s: [Int16]) -> Data {
     settle()
   }
 
-  private func answered(_ n: Int, _ t: String) {
+  private func answered(_ n: Int, _ heard: String) {
     guard !over, n > shown else { return }      // an older piece that came late
+    let t = controlMadeUp(heard) ? "" : heard
     shown = n
     if !t.isEmpty { words = t; onPartial(t) } else if n == sent, ears.covered { words = ""; ears.clear() }   // it was not speech
     settle()

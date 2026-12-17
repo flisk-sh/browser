@@ -4,6 +4,14 @@ import WebKit
 // Checks for Control (ControlPanel.swift, ControlPage.swift, ControlGate.swift) on a local page: no network, no microphone and
 // no AI. A fixed plan stands in for the AI. Each check drives the panel as a person does and looks at what the page recorded.
 
+/// Opens another tab and says done, like a quick model does. Asked again, it does the rest.
+private final class TwoPartPlan: ControlPlanner, @unchecked Sendable {
+    private(set) var asked = 0
+    func next(request: String, screen: ControlScreen, history: [ControlStep]) async throws -> [ControlAction] {
+        asked += 1
+        return asked == 1 ? [.open(app: "Control fixture"), .done("Opened.")] : [.say("second part done")]
+    }
+}
 private struct FixedPlan: ControlPlanner {
     let plan: @Sendable (ControlScreen) -> [ControlAction]
     func next(request: String, screen: ControlScreen, history: [ControlStep]) async throws -> [ControlAction] {
@@ -75,7 +83,7 @@ extension SelfTest {
     private static func speak(_ p: ControlPanel, _ words: String, _ then: @escaping () -> Void) {
         let before = ear.starts; ear.hear(words)
         let end = Date().addingTimeInterval(6)
-        func tick() { if (ear.starts > before && ear.isOn) || Date() > end { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: then) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: tick) } }
+        func tick() { if (ear.starts > before && ear.isOn && (p.isAsking || !p.isRunning)) || Date() > end { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: then) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: tick) } }
         tick()
     }
     /// Says `words`, waits for the end (or for a question), then hands over.
@@ -226,16 +234,53 @@ extension SelfTest {
             withControl(app, done) { p in
                 speak(p, "click send message") {
                     guard p.isAsking, ear.isOn else { return done(.fail("no question, or not listening: \(p.lines)")) }
-                    ear.hear("maybe later")
-                    guard p.isAsking, ear.isOn else { return done(.fail("took 'maybe later' for an answer")) }
-                    speak(p, "No.") {
+                    speak(p, "Ні.") {
                         js(app, "L.length") { n in
                             guard n as? Int == 0, !p.isAsking else { return done(.fail("no did not stop it")) }
-                            speak(p, "click send message") { speak(p, "Yes.") { expectPage(app, "L.join()==='sent'", "other words are no answer, no sent nothing, yes sent it", done) } }
+                            speak(p, "click send message") { speak(p, "Так.") { expectPage(app, "L.join()==='sent'", "no sent nothing, yes sent it, in Ukrainian too", done) } }
                         }
                     }
                 }
             }
+        }
+        register("control-hears-the-next-request-while-it-works-or-asks") { app, done in
+            withControl(app, done) { p in
+                speak(p, "click send message") {
+                    guard p.isAsking, ear.isOn else { return done(.fail("no question, or not listening")) }
+                    speak(p, "click sort") {   // not an answer: the question goes away, the new request runs
+                        js(app, "L.join()") { a in
+                            guard a as? String == "sort", !p.isAsking else { return done(.fail("page log \(a ?? "nil"), asking \(p.isAsking)")) }
+                            ControlPanel.testPlanner = FixedPlan { _ in Thread.sleep(forTimeInterval: 1); return [.say("too late")] }
+                            ear.hear("do something slow")
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                guard p.isRunning, ear.isOn else { return done(.fail("not listening while it works")) }
+                                speak(p, "click show archive") {
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                        js(app, "L.join()") { b in done(b as? String == "sort,shadow" && !p.lines.contains("too late") ? .pass("a new request replaces a question and slow work") : .fail("page log \(b ?? "nil"), \(p.lines)")) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        register("control-goes-on-after-opening-a-page") { app, done in
+            withControl(app, done) { first in
+                first.hide()
+                withControl(app, done) { p in   // a second tab with the fixture, so there is one to go to
+                    let plan = TwoPartPlan(); ControlPanel.testPlanner = plan
+                    let from = app.tab.id
+                    say(p, "open the control fixture and find a route") {
+                        done(plan.asked == 2 && p.lines.contains("second part done") && app.tab.id != from ? .pass("said done too early, was shown the new page and went on") : .fail("asked \(plan.asked) times, \(p.lines)"))
+                    }
+                }
+            }
+        }
+        register("control-opens-an-address-not-a-search") { app, done in
+            let ok = controlAddress("maps.google.com") == "https://maps.google.com" && controlAddress("Google Maps") == nil
+            let made = ["Субтитры создавал DimaTorzok", "Thank you for watching!", "Thank you.", "Дякую за перегляд!"].allSatisfy(controlMadeUp) && !["увімкни субтитри", "thank Sam for the gift", "turn on subtitles"].contains(where: controlMadeUp)
+            done(ok && made ? .pass("addresses open, film credits are dropped") : .fail("address \(ok), made up \(made)"))
         }
         register("control-says-why-it-cannot-hear") { app, done in
             withControl(app, done) { p in
@@ -288,7 +333,7 @@ extension SelfTest {
                 check("one command", a.out, ["~Scroll down.", "Scroll down."])
                 if a.sizes.count != 1 || a.sizes[0] > 1.7 { bad.append("sent \(a.sizes) s") }
                 await check("a pause inside a request", play([quiet, talk, gap, talk, quiet]) { $0 == 1 ? "click" : "click sort" }.out, ["~click", "~click sort", "click sort"])
-                let long = await play([quiet, sound(3, 4000), quiet]) { ["open", "open git", "open github"][min($0, 3) - 1] }
+                let long = await play([quiet, sound(6, 4000), quiet]) { ["open", "open git", "open github"][min($0, 3) - 1] }
                 if long.out.first != "~open" || long.out.last != "open github" || long.out.count < 4 { bad.append("no live words: \(long.out)") }
                 let none = await play([sound(21, 0), quiet]) { _ in "x" }
                 check("silence", none.out, ["deaf quiet"]); if !none.sizes.isEmpty { bad.append("silence was sent") }
@@ -321,6 +366,14 @@ extension SelfTest {
             let c = ControlAI.chosen.config; d.set(was, forKey: ControlAI.aiKey)
             let free = c?.key.isEmpty == true && c?.baseURL == ControlModelConfig.fliskGuestURL
             done(free || c?.key.isEmpty == false && c?.baseURL == ControlModelConfig.fliskBaseURL ? .pass(free ? "on with no key" : "on with the saved key") : .fail("no AI until one is chosen"))
+        }
+        register("control-can-use-the-signed-in-claude") { app, done in
+            withControl(app, done) { p in
+                let d = UserDefaults.standard, was = d.string(forKey: ControlAI.aiKey); ControlAI.chosen = .login
+                let i = p.menu().items.first { $0.title == L("control.ai_login") }, c = ControlAI.chosen.config
+                d.set(was, forKey: ControlAI.aiKey)
+                done(i?.state == .on && c == .claudeLogin && c?.key.isEmpty == true ? .pass("in the menu, with no key") : .fail("menu \(i?.state.rawValue ?? -9), \(String(describing: c))"))
+            }
         }
         register("control-private-window-never-uses-an-ai") { _, done in
             let w = PrivateWindowController.openNew(url: nil), a = w.app
