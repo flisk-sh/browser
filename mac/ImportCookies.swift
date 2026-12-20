@@ -51,8 +51,9 @@ enum CookieImport {
     static func crypt(_ op: Int, _ data: [UInt8], key: [UInt8]) -> [UInt8]? {
         let iv = [UInt8](repeating: 0x20, count: kCCBlockSizeAES128)
         var cryptor: CCCryptorRef?
-        guard CCCryptorCreate(CCOperation(op), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding), key, key.count, iv,
-                              &cryptor) == kCCSuccess else { return nil }
+        // the mode and padding are named one by one, so what Chromium's format asks for is visible here
+        guard CCCryptorCreateWithMode(CCOperation(op), CCMode(kCCModeCBC), CCAlgorithm(kCCAlgorithmAES), CCPadding(ccPKCS7Padding),
+                                      iv, key, key.count, nil, 0, 0, 0, &cryptor) == kCCSuccess else { return nil }
         defer { CCCryptorRelease(cryptor) }
         var out = [UInt8](repeating: 0, count: data.count + kCCBlockSizeAES128), n = 0, tail = 0
         let done = out.withUnsafeMutableBytes { o in
