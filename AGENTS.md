@@ -13,7 +13,7 @@ Lightweight browser for simple pages and AI agents. The Mac app and MCP server a
 
 - `mac/` owns the Swift AppKit and WKWebView app.
 - `engine/` owns the Bun reader, MCP server, and terminal.
-- `website/` owns the static site for browser.flisk.si. Deploy by hand: `cd website && bunx wrangler@4 deploy`.
+- `website/` owns the static site for browser.flisk.si. A merge to `initial` deploys it (`.github/workflows/website.yml`); nobody deploys by hand.
 - `src/` holds the future native engine stub and the contributor guide check. The future core will use one folder per layer with a matching entry file.
 
 ## Rules

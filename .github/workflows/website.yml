@@ -1,0 +1,52 @@
+name: website
+# Deploys website/ to https://browser.flisk.si, so merged is live. flisk-sh/secrets makes CLOUDFLARE_API_TOKEN, stores it
+# in the "production" environment (only `initial` can use it) and replaces it. Nobody copies a token.
+on:
+  push:
+    branches: [initial]
+    paths: ["website/**", ".github/workflows/website.yml"]
+  workflow_dispatch:
+  # flisk-sh/secrets sends this after it stores a new token, and goes red if the deploy fails.
+  repository_dispatch:
+    types: [deploy-token-rotated]
+permissions:
+  contents: read
+concurrency:
+  group: website
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::No CLOUDFLARE_API_TOKEN. See https://github.com/flisk-sh/secrets/blob/main/AGENTS.md"; exit 1; }
+          npx --yes wrangler@4.175.0 deploy
+  # A green deploy step is not proof: ask the live site. The check is shared by every flisk-sh repository.
+  health:
+    needs: deploy
+    uses: flisk-sh/.github/.github/workflows/deploy-health.yml@f4a7cf54a888162729b0710bfbc54e92b0128c80 # v1.5.0
+    with:
+      url: https://browser.flisk.si/
+      expect_text: A browser your agent can use.
+  redirect:
+    needs: deploy
+    uses: flisk-sh/.github/.github/workflows/deploy-health.yml@f4a7cf54a888162729b0710bfbc54e92b0128c80 # v1.5.0
+    with:
+      url: http://browser.flisk.si/
+      expect_status: 301
