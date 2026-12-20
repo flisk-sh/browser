@@ -529,6 +529,18 @@ final class PasskeyStore {
 
     private func tag(_ id: String) -> Data { Data("\(Passkeys.keychainScope).\(scope).\(id)".utf8) }
 
+    /// What the Keychain is asked for: a permanent P-256 key, on this device only, usable while the Mac is unlocked. There
+    /// is no SecAccessControl (.userPresence) on it: an ad-hoc signed build has no team identifier, so such an item is
+    /// refused with errSecMissingEntitlement. The app asks for Touch ID itself before every create and get instead
+    /// (userCheck), and the key still never leaves the Keychain.
+    private static func keychainKey(tag: Data) -> [String: Any] {
+        [kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+         kSecAttrKeySizeInBits as String: 256,
+         kSecPrivateKeyAttrs as String: [kSecAttrIsPermanent as String: true,
+                                         kSecAttrApplicationTag as String: tag,
+                                         kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]]
+    }
+
     /// A new P-256 key for a credential. Returns whether it lives in the Keychain (false: memory only).
     /// `ephemeral` keeps the key out of the Keychain: a private window, or the self-test, which has nobody to answer a prompt.
     func makeKey(_ id: String, ephemeral: Bool = false) -> (SecKey, Bool)? {
@@ -539,18 +551,8 @@ final class PasskeyStore {
             guard let key = SecKeyCreateRandomKey(attrs as CFDictionary, &err) else { return nil }
             return (key, false)
         }
-        // A plain device-only Keychain item. An ad-hoc signed build has no team identifier, so an item with
-        // SecAccessControl (.userPresence) is refused with errSecMissingEntitlement; the app asks for Touch ID itself
-        // before every create and get instead (userCheck), and the key still never leaves the Keychain.
-        var privateKey: [String: Any] = [kSecAttrIsPermanent as String: true, kSecAttrApplicationTag as String: tag(id)]
-        privateKey[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let attrs: [String: Any] = [
-            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-            kSecAttrKeySizeInBits as String: 256,
-            kSecPrivateKeyAttrs as String: privateKey
-        ]
         var err: Unmanaged<CFError>?
-        guard let key = SecKeyCreateRandomKey(attrs as CFDictionary, &err) else {
+        guard let key = SecKeyCreateRandomKey(PasskeyStore.keychainKey(tag: tag(id)) as CFDictionary, &err) else {
             if let e = err?.takeRetainedValue() { NSLog("passkey: key creation failed: %@", String(describing: e)) }
             return nil
         }
