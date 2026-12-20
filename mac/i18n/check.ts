@@ -4,7 +4,7 @@ import { dirname, join } from "path"
 import { fileURLToPath } from "url"
 
 const dir = dirname(fileURLToPath(import.meta.url))
-const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",")
+const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort((a, b) => a.localeCompare(b)).join(",")
 const read = (f: string) => JSON.parse(readFileSync(join(dir, f), "utf8"))
 const en = read("en.json")
 const enKeys = Object.keys(en).filter((k) => k !== "_meta")

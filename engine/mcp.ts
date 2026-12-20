@@ -135,6 +135,8 @@ process.stdin.on("data", c => {
     const line = buf.slice(0, i).trim()
     buf = buf.slice(i + 1)
     if (!line) continue
-    try { handle(JSON.parse(line)) } catch { rpcError(null, -32700, "Parse error") }
+    let msg: unknown
+    try { msg = JSON.parse(line) } catch { rpcError(null, -32700, "Parse error"); continue }
+    handle(msg).catch(e => console.error(e))
   }
 })

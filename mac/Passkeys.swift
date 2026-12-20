@@ -226,7 +226,6 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
         guard let store = store else { return reply(web, id, error: "NotAllowedError", "No passkey store for this window.") }
         let challenge = b["challenge"] as? String ?? ""
         guard !challenge.isEmpty else { return reply(web, id, error: "NotSupportedError", "The request has no challenge.") }
-        let verify = (b["uv"] as? String) == "discouraged" ? false : true
         let venv = Passkeys.isLoopback(page.host) && Passkeys.testBypass
 
         switch op {
@@ -237,10 +236,10 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
             }
             create(web: web, id: id, store: store, rpId: rpId, origin: origin, challenge: challenge,
                    userID: userID, userName: userName, displayName: user["displayName"] as? String ?? userName,
-                   exclude: b["exclude"] as? [String] ?? [], verify: verify, bypass: venv, host: host)
+                   exclude: b["exclude"] as? [String] ?? [], bypass: venv, host: host)
         case "get":
             get(web: web, id: id, store: store, rpId: rpId, origin: origin, challenge: challenge,
-                allow: b["allow"] as? [String] ?? [], verify: verify, bypass: venv, host: host)
+                allow: b["allow"] as? [String] ?? [], bypass: venv, host: host)
         default:
             reply(web, id, error: "NotSupportedError", "Unknown passkey operation.")
         }
@@ -250,11 +249,11 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
 
     private func create(web: WKWebView, id: String, store: PasskeyStore, rpId: String, origin: String, challenge: String,
                         userID: String, userName: String, displayName: String, exclude: [String],
-                        verify: Bool, bypass: Bool, host: String) {
+                        bypass: Bool, host: String) {
         if !exclude.isEmpty, store.creds.contains(where: { $0.rpId == rpId && exclude.contains($0.id) }) {
             return reply(web, id, error: "InvalidStateError", "This passkey is already registered for \(rpId).")
         }
-        userCheck(verify: verify, bypass: bypass, host: host) { [weak self] context in
+        userCheck(bypass: bypass, host: host) { [weak self] context in
             guard let self else { return }
             guard let context else { return self.reply(web, id, error: "NotAllowedError", "Passkey creation was cancelled.") }
             var random = Data(count: 32)
@@ -291,7 +290,7 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
     // MARK: get
 
     private func get(web: WKWebView, id: String, store: PasskeyStore, rpId: String, origin: String, challenge: String,
-                     allow: [String], verify: Bool, bypass: Bool, host: String) {
+                     allow: [String], bypass: Bool, host: String) {
         let candidates = store.creds.filter { $0.rpId == rpId && (allow.isEmpty || allow.contains($0.id)) }
         guard !candidates.isEmpty else {
             // A site asking for a hardware security key (npm, GitHub) lands here: with nothing said the button looks dead.
@@ -304,7 +303,7 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
         choose(candidates, host: host, web: web.window) { [weak self] chosen in
             guard let self else { return }
             guard let cred = chosen else { return self.reply(web, id, error: "NotAllowedError", "No passkey was chosen.") }
-            self.userCheck(verify: verify, bypass: bypass, host: host) { context in
+            self.userCheck(bypass: bypass, host: host) { context in
                 guard let context else { return self.reply(web, id, error: "NotAllowedError", "Passkey sign-in was cancelled.") }
                 guard let key = store.key(cred.id, context: context) else {
                     return self.reply(web, id, error: "NotAllowedError", "The passkey key is not available.")
@@ -336,8 +335,10 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
 
     // MARK: user verification
 
-    private func userCheck(verify: Bool, bypass: Bool, host: String, _ done: @escaping (LAContext?) -> Void) {
-        if !verify || bypass { return done(LAContext()) }
+    /// Every create and get asks the person, also when the page asks for "discouraged" verification: the Keychain item
+    /// cannot ask by itself in this build (see makeKey), and the reply tells the site the person was verified.
+    private func userCheck(bypass: Bool, host: String, _ done: @escaping (LAContext?) -> Void) {
+        if bypass { return done(LAContext()) }
         let context = LAContext()
         context.localizedReason = L("passkey.verify_reason", ["host": host])
         context.localizedCancelTitle = L("passkey.choose_cancel")
@@ -541,12 +542,12 @@ final class PasskeyStore {
         // A plain device-only Keychain item. An ad-hoc signed build has no team identifier, so an item with
         // SecAccessControl (.userPresence) is refused with errSecMissingEntitlement; the app asks for Touch ID itself
         // before every create and get instead (userCheck), and the key still never leaves the Keychain.
+        var privateKey: [String: Any] = [kSecAttrIsPermanent as String: true, kSecAttrApplicationTag as String: tag(id)]
+        privateKey[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         let attrs: [String: Any] = [
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeySizeInBits as String: 256,
-            kSecPrivateKeyAttrs as String: [kSecAttrIsPermanent as String: true,
-                                            kSecAttrApplicationTag as String: tag(id),
-                                            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+            kSecPrivateKeyAttrs as String: privateKey
         ]
         var err: Unmanaged<CFError>?
         guard let key = SecKeyCreateRandomKey(attrs as CFDictionary, &err) else {

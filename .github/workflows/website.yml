@@ -32,11 +32,11 @@ jobs:
           package-manager-cache: false
       - name: Deploy
         # Checks the live site and rolls back a deploy that broke it (flisk-sh/.github ADR-0001). Added by flisk-sh/gel.
-        uses: flisk-sh/.github/actions/safe-deploy@main
+        uses: flisk-sh/.github/actions/safe-deploy@72b0d873614fe6a918f9e5b9025a7320661fd190 # main
         with:
           url: https://browser.flisk.si
           working-directory: website
-          wrangler: wrangler@4.175.0
+          wrangler: npx --yes --ignore-scripts wrangler@4.175.0
           deploy: |
             [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::No CLOUDFLARE_API_TOKEN. See https://github.com/flisk-sh/secrets/blob/main/AGENTS.md"; exit 1; }
             npx --yes --ignore-scripts wrangler@4.175.0 deploy

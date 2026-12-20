@@ -92,17 +92,9 @@ enum FolderNaming {
     }
 }
 
-private func isOpenableWeb(_ u: URL) -> Bool { ["http", "https"].contains(u.scheme ?? "") }
+func isOpenableWeb(_ u: URL) -> Bool { ["http", "https"].contains(u.scheme ?? "") }
 
 extension App {
-    /// Cmd-click on a link opens it grouped; Shift+Cmd-click also brings it to the front. A plain click is unchanged.
-    func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard a.navigationType == .linkActivated, a.modifierFlags.contains(.command),
-              let u = a.request.url, isOpenableWeb(u), let src = owner(w) else { decisionHandler(.allow); return }
-        decisionHandler(.cancel)
-        openGrouped(u, from: src, foreground: a.modifierFlags.contains(.shift))
-    }
-
     /// New tab right after the source. Not pinned: joins the source's folder, or makes one holding the source and the new tab.
     func openGrouped(_ u: URL, from src: Tab, foreground: Bool) {
         guard let si = idx(src.id) else { return }

@@ -40,13 +40,15 @@ final class PaddedCell: NSTextFieldCell {
 final class Tab {
     private var webStore: WKWebView?
     private let config: WKWebViewConfiguration
-    var onCreate: ((WKWebView) -> Void)?       // makeTab sets the navigation delegate here
+    weak var navigationDelegate: WKNavigationDelegate?   // makeTab sets it; agent tabs have none
+    var onCreate: ((WKWebView) -> Void)?       // makeTab finishes the web view here
     init(config: WKWebViewConfiguration) { self.config = config }
     /// Created on first use, which is also how a discarded or restored-but-never-shown tab comes back.
     var web: WKWebView {
         if let w = webStore { return w }
         let w = WKWebView(frame: .zero, configuration: config)
         w.customUserAgent = UAs.macSafari   // a browser UA, not the bare web-view one (passkey support on GitHub needs it)
+        w.navigationDelegate = navigationDelegate
         webStore = w; onCreate?(w); return w
     }
     var webIfLoaded: WKWebView? { webStore }   // for loops that must not resurrect a tab
@@ -523,7 +525,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func makeTab(space: UUID) -> Tab {
         let t = Tab(config: config)
         t.space = space; t.isPrivate = isPrivate
-        t.onCreate = { [weak self] w in w.navigationDelegate = self; w.uiDelegate = self; w.autoresizingMask = [.width, .height]
+        t.navigationDelegate = self
+        t.onCreate = { [weak self] w in w.uiDelegate = self; w.autoresizingMask = [.width, .height]
             if self?.control.mic.live == true { w.setAllMediaPlaybackSuspended(true) } }   // Control is listening: no page may talk to it
         return t
     }
@@ -1350,6 +1353,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
 
     // MARK: WKNavigationDelegate
     func owner(_ w: WKWebView) -> Tab? { tabs.first { $0.webIfLoaded === w } }
+    /// Cmd-click on a link opens it grouped; Shift+Cmd-click also brings it to the front. A plain click is unchanged.
+    func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard a.navigationType == .linkActivated, a.modifierFlags.contains(.command),
+              let u = a.request.url, isOpenableWeb(u), let src = owner(w) else { decisionHandler(.allow); return }
+        decisionHandler(.cancel)
+        openGrouped(u, from: src, foreground: a.modifierFlags.contains(.shift))
+    }
+
     func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         if let h = r.response as? HTTPURLResponse {
             owner(w)?.status = h.statusCode

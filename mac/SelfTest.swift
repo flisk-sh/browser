@@ -800,6 +800,25 @@ enum SelfTest {
             done(got == want ? .pass("paste reached the shell as keystrokes") : .fail("paste sent \(got ?? "nothing")"))
         }
 
+        register("terminal-colors-apply-under-the-page-policy") { app, done in
+            // the page's policy has no 'unsafe-inline': xterm's <style> elements (the palette) and style attributes (true colour) must still apply
+            guard TerminalPane.bunPath() != nil else { return done(.skip("needs Bun for the terminal page")) }
+            let wasShown = app.term.shown
+            if !wasShown { app.setPane(.terminal, on: true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                let text = "\r\n\u{1b}[38;2;10;200;30mTRUE\u{1b}[0m \u{1b}[31mRED\u{1b}[0m\r\n"
+                app.term.runJS("window.__term.out('\(Data(text.utf8).base64EncodedString())')")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    let js = "['TRUE','RED'].map(w => { const s = [...document.querySelectorAll('.xterm-rows span')].find(s => s.textContent === w); return s ? getComputedStyle(s).color : 'absent' }).join(' ')"
+                    app.term.web.evaluateJavaScript(js) { v, _ in
+                        if !wasShown { app.setPane(.terminal, on: false) }
+                        let got = v as? String ?? "nil"
+                        done(got == "rgb(10, 200, 30) rgb(204, 0, 0)" ? .pass("true colour and palette colour applied") : .fail("colours: \(got)"))
+                    }
+                }
+            }
+        }
+
         register("new-agent-without-bun-types-nothing") { app, done in
             // no Bun, no shell: New Agent must not type the command into nothing, and must show the pane with the reason
             guard let h = Harness.all.first(where: { $0.installed }) else { return done(.fail("no agent CLI installed to test with")) }

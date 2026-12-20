@@ -1,8 +1,9 @@
 <!doctype html>
-<html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'nonce-xterm-styles'; img-src 'self' data:; font-src 'self'">
+<title>Terminal</title>
 <link rel="stylesheet" href="xterm/xterm.css">
-<style>html,body{margin:0;height:100%;background:#141414;overflow:hidden}#t{position:absolute;inset:6px 0 0 10px}.xterm-viewport{background:#141414!important}</style>
+<style nonce="xterm-styles">html,body{margin:0;height:100%;background:#141414;overflow:hidden}#t{position:absolute;inset:6px 0 0 10px}.xterm-viewport{background:#141414!important}</style>
 </head><body><div id="t"></div>
 <script src="xterm/xterm.js"></script><script src="xterm/addon-fit.js"></script><script src="term-boot.js"></script>
 </body></html>

@@ -43,7 +43,7 @@ function spawn() {
     proc = (Bun as any).spawn(sh.cmd, { cwd: homedir(), env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   }
   if (!sh.pty) {
-    for (const s of [proc.stdout, proc.stderr]) (async () => { try { for await (const c of s) out(c); } catch {} })();
+    for (const s of [proc.stdout, proc.stderr]) void (async () => { try { for await (const c of s) out(c); } catch {} })();
   }
   const mine = proc;
   proc.exited.then((code: number) => { if (mine === proc) { dead = true; send({ t: "exit", code }); } });

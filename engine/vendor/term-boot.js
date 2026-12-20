@@ -1,6 +1,19 @@
 // Terminal page. Talks to the app only through the "term" script message handler (no sockets).
 (function () {
   var post = function (m) { window.webkit.messageHandlers.term.postMessage(m); };
+  // xterm styles the terminal with <style> elements and style attributes. The policy in term.html allows only <style>
+  // elements carrying the page's nonce, so xterm's get it here, and its style attributes go through the style object.
+  var nonce = document.querySelector("style[nonce]").nonce;
+  var make = document.createElement, setAttribute = Element.prototype.setAttribute;
+  document.createElement = function (tag) {
+    var el = make.apply(document, arguments);
+    if (tag === "style") el.nonce = nonce;
+    return el;
+  };
+  Element.prototype.setAttribute = function (name, value) {
+    if (name === "style") this.style.cssText = value;
+    else setAttribute.call(this, name, value);
+  };
   var term = new Terminal({
     fontFamily: 'Menlo, Monaco, "SF Mono", monospace', fontSize: 12.5, cursorBlink: true, scrollback: 5000,
     allowProposedApi: false,

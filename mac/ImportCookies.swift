@@ -46,12 +46,26 @@ enum CookieImport {
         return key(password: password)
     }
 
+    /// Chromium's format: AES-128-CBC, a fixed IV and PKCS#7 padding. It is theirs, so it cannot be changed here.
+    /// The padding is added and checked here: a value whose padding is not exactly right is refused.
     static func crypt(_ op: Int, _ data: [UInt8], key: [UInt8]) -> [UInt8]? {
-        let iv = [UInt8](repeating: 0x20, count: kCCBlockSizeAES128)
-        var out = [UInt8](repeating: 0, count: data.count + kCCBlockSizeAES128), n = 0
-        let status = CCCrypt(CCOperation(op), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding), key, key.count, iv,
-                             data, data.count, &out, out.count, &n)
-        return status == kCCSuccess ? Array(out[0..<n]) : nil
+        let block = kCCBlockSizeAES128
+        let iv = [UInt8](repeating: 0x20, count: block)
+        var input = data
+        if op == kCCEncrypt {
+            let pad = block - data.count % block
+            input += [UInt8](repeating: UInt8(pad), count: pad)
+        }
+        var out = [UInt8](repeating: 0, count: input.count), n = 0
+        let status = CCCrypt(CCOperation(op), CCAlgorithm(kCCAlgorithmAES), CCOptions(0), key, key.count, iv,
+                             input, input.count, &out, out.count, &n)
+        guard status == kCCSuccess else { return nil }
+        out.removeLast(out.count - n)
+        if op == kCCDecrypt {
+            guard let pad = out.last, pad > 0, Int(pad) <= min(block, out.count), out.suffix(Int(pad)).allSatisfy({ $0 == pad }) else { return nil }
+            out.removeLast(Int(pad))
+        }
+        return out
     }
 
     /// "v10" + AES-128-CBC. Newer databases put SHA-256 of the host before the value. A wrong key or damaged bytes give nil.

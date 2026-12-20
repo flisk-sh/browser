@@ -10,7 +10,7 @@ extension SelfTest {
             let hnd = AnnotateHandler(app: nil); hnd.sink = { sent = $0 }
             let cfg = WKWebViewConfiguration()
             cfg.userContentController.add(hnd, contentWorld: Annotate.world, name: Annotate.handlerName)
-            let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 400), configuration: cfg)
+            let w = fixtureWeb(width: 800, height: 400, cfg)
             let evil = "x$(touch /tmp/pwned);`id`&|><'\\\"!"
             w.loadHTMLString("<body style='background:#fff'><p id=bad style='color:#fafafa;font-size:16px'>Pale \(evil) text</p><p id=ok style='color:#000'>Dark text</p><p id=lab style='color:oklch(0.5 0.1 200)'>Lab</p></body>", baseURL: URL(string: "https://a.test/path?token=SECRET#frag"))
             func run(_ js: String, _ then: @escaping (Any?) -> Void) { w.evaluateJavaScript(js, in: nil, in: Annotate.world) { then(try? $0.get()) } }
@@ -44,7 +44,7 @@ extension SelfTest {
             let cfg = WKWebViewConfiguration()
             cfg.userContentController.add(hnd, contentWorld: Annotate.world, name: Annotate.handlerName)
             cfg.userContentController.addUserScript(FixInCode.userScript())
-            let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 400), configuration: cfg)
+            let w = fixtureWeb(width: 800, height: 400, cfg)
             w.loadHTMLString("<title>Settings</title><p id=p>Save button is <b id=b>broken here</b> today</p><textarea id=t>typing text</textarea>", baseURL: URL(string: "https://a.test:8443/path?token=SECRET#frag"))
             func run(_ js: String, _ then: @escaping (Any?) -> Void) { w.evaluateJavaScript(js, in: nil, in: Annotate.world) { then(try? $0.get()) } }
             let select = "var r = document.createRange(); r.selectNodeContents(document.getElementById('b')); getSelection().removeAllRanges(); getSelection().addRange(r); __fliskSelection.show(); __fliskSelection.visible()"
@@ -167,7 +167,7 @@ extension SelfTest {
         }
 
         register("import-autofill-fills-only-its-own-host") { _, done in
-            let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+            let w = fixtureWeb(width: 300, height: 200)
             w.loadHTMLString("<form><input id=u type=email><input id=p type=password></form>", baseURL: URL(string: "https://a.test/"))
             func run(_ js: String, _ args: [String: Any], _ then: @escaping (Any?) -> Void) {
                 w.callAsyncJavaScript(js, arguments: args, in: nil, in: Autofill.world) { then(try? $0.get()) }
@@ -205,6 +205,20 @@ extension SelfTest {
             done(ok ? .pass("one unloaded tab in a new folder") : .fail("import did not add one unloaded tab in a folder"))
         }
     }
+}
+
+/// The fixture pages are strings loaded as a.test: that load is allowed and every other navigation is refused.
+private final class FixtureOnly: NSObject, WKNavigationDelegate {
+    static let shared = FixtureOnly()   // a web view holds its delegate weakly
+    func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(a.request.url?.host == "a.test" ? .allow : .cancel)
+    }
+}
+
+private func fixtureWeb(width: CGFloat, height: CGFloat, _ cfg: WKWebViewConfiguration = WKWebViewConfiguration()) -> WKWebView {
+    let w = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: height), configuration: cfg)
+    w.navigationDelegate = FixtureOnly.shared
+    return w
 }
 
 private extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }
