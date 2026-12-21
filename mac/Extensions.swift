@@ -111,13 +111,19 @@ extension App {
     /// Copies and loads the extensions of a Chromium source, then hands back one note for the import summary.
     func importExtensions(from source: BrowserImport, _ done: @escaping (String) -> Void) {
         guard #available(macOS 15.4, *) else { return done(L("import.extensions_old")) }
-        let copied = ExtensionImport.copy(ExtensionImport.found(in: source.folder()))
-        guard !copied.isEmpty else { return done(L("import.extensions_none", ["name": source.name])) }
-        ExtensionHost.shared.loadAll { results in
-            let bad = results.filter { !$0.problems.isEmpty }
-            var note = L("import.extensions_done", ["n": "\(results.count - bad.count)", "name": source.name])
-            if !bad.isEmpty { note += "\n" + L("import.extensions_problems") + "\n" + bad.map { "\($0.name): \($0.problems.first ?? "")" }.joined(separator: "\n") }
-            done(note)
+        let folder = source.folder()
+        // Sizing and copying up to 50 extensions walks every file, so it runs off the main thread; only the WebKit load comes back to main.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let copied = ExtensionImport.copy(ExtensionImport.found(in: folder))
+            DispatchQueue.main.async {
+                guard !copied.isEmpty else { return done(L("import.extensions_none", ["name": source.name])) }
+                ExtensionHost.shared.loadAll { results in
+                    let bad = results.filter { !$0.problems.isEmpty }
+                    var note = L("import.extensions_done", ["n": "\(results.count - bad.count)", "name": source.name])
+                    if !bad.isEmpty { note += "\n" + L("import.extensions_problems") + "\n" + bad.map { "\($0.name): \($0.problems.first ?? "")" }.joined(separator: "\n") }
+                    done(note)
+                }
+            }
         }
     }
 }
