@@ -86,6 +86,24 @@ final class ToastView: Surface {
     deinit { timer?.invalidate() }
 }
 
+/// Tells VoiceOver about a transient message. `announce` is the seam self-tests swap. The same text within 2 s is spoken once.
+enum A11y {
+    static var announce: (String) -> Void = { text in
+        guard let app = NSApp else { return }
+        NSAccessibility.post(element: app, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+    private static var last = "", lastAt = Date.distantPast
+    static func say(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return }
+        let now = Date()
+        if t == last && now.timeIntervalSince(lastAt) < 2 { return }
+        last = t; lastAt = now
+        announce(t)
+    }
+}
+
 enum ToastCenter {
     static weak var host: NSView?
     static weak var statusBar: NSView?
@@ -105,6 +123,7 @@ enum ToastCenter {
     }
     static func show(_ spec: ToastSpec) {
         guard let s = ensureStack() else { return }
+        A11y.say([spec.title, spec.body].compactMap { $0 }.joined(separator: ". "))
         if let id = spec.id, let old = byID[id] { remove(old, animated: false) }
         var tv: ToastView!
         tv = ToastView(spec) { [weak s] in if let t = tv, s != nil { remove(t, animated: true) } }

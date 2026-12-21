@@ -288,6 +288,8 @@ final class StatusBar: Surface {
         else { avg.value.stringValue = "–"; avg.value.textColor = Theme.text3 }
     }
 
+    /// The last load error stays readable to VoiceOver after the visible flash reverts; nil clears it.
+    func setLastError(_ t: String?) { message.setAccessibilityLabel(t) }
     func setTitle(_ t: String) { pageTitle = t; if flashWork == nil { message.stringValue = t } }
     func flash(_ text: String) {
         flashWork?.cancel()
