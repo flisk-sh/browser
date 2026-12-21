@@ -30,7 +30,19 @@ function quit() {
   setTimeout(() => process.exit(0), active ? 1100 : 50);
 }
 
-function out(bytes: Uint8Array) { send({ t: "out", d: Buffer.from(bytes).toString("base64") }); }
+// Coalesce pty reads: a burst of tiny reads becomes one "out" message per 12 ms or 64 KB.
+let pend: Buffer[] = [], pendLen = 0, flushTimer: ReturnType<typeof setTimeout> | null = null;
+function flushOut() {
+  if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+  if (!pendLen) return;
+  const all = Buffer.concat(pend, pendLen); pend = []; pendLen = 0;
+  send({ t: "out", d: all.toString("base64") });
+}
+function out(bytes: Uint8Array) {
+  pend.push(Buffer.from(bytes)); pendLen += bytes.length;
+  if (pendLen >= 65536) flushOut();
+  else if (!flushTimer) flushTimer = setTimeout(flushOut, 12);
+}
 function spawn() {
   dead = false;
   const opts: any = { cwd: homedir(), env };
@@ -46,7 +58,7 @@ function spawn() {
     for (const s of [proc.stdout, proc.stderr]) void (async () => { try { for await (const c of s) out(c); } catch {} })();
   }
   const mine = proc;
-  proc.exited.then((code: number) => { if (mine === proc) { dead = true; send({ t: "exit", code }); } });
+  proc.exited.then((code: number) => { if (mine === proc) { dead = true; flushOut(); send({ t: "exit", code }); } });
 }
 function writeIn(b: Buffer) {
   if (proc?.terminal) proc.terminal.write(b);

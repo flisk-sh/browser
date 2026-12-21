@@ -35,3 +35,17 @@ test("hostile or malformed input lines never crash it", async () => {
   expect(out).toMatch(/STILL2/);
   p.kill();
 });
+test("a burst of pty output is coalesced into few messages with identical bytes", async () => {
+  const p = start();
+  p.stdin.write(JSON.stringify({ t: "in", d: b64("seq 1 100000; echo FIN$((1+1))\n") }) + "\n"); p.stdin.flush();
+  const dec = new TextDecoder(); const r = p.stdout.getReader(); let carry = "", msgs = 0, acc = ""; const end = Date.now() + 15000;
+  while (Date.now() < end && !/FIN2/.test(acc)) {
+    const x = await Promise.race([r.read(), new Promise<any>((s) => setTimeout(() => s(null), 300))]);
+    if (!x?.value) continue;
+    const lines = (carry + dec.decode(x.value)).split("\n"); carry = lines.pop() ?? "";
+    for (const l of lines) { try { const j = JSON.parse(l); if (j.t === "out") { msgs++; acc += Buffer.from(j.d, "base64").toString(); } } catch {} }
+  }
+  r.releaseLock(); p.kill();
+  expect(acc).toMatch(/FIN2/); expect(acc).toMatch(/\n100000\r?\n/);
+  expect(msgs).toBeLessThan(40);   // ~590 KB of output: 72 messages before coalescing, about 11 after
+});
