@@ -73,7 +73,7 @@ function roleOf(el){
   if(t==='section'&&(el.getAttribute('aria-label')||el.getAttribute('aria-labelledby')))return 'region';
   return LAND[t]||null
 }
-function nameOf(el){
+function nameOf(el,cheap){
   var v=el.getAttribute('aria-label');if(v&&clean(v))return clean(v);
   var lb=el.getAttribute('aria-labelledby');
   if(lb){var s=clean(lb.split(/\s+/).map(function(i){var e=document.getElementById(i);return e?e.textContent:''}).join(' '));if(s)return s}
@@ -82,7 +82,7 @@ function nameOf(el){
   if(T==='IMG')return clean(el.alt);
   if(T==='INPUT'){var ty=(el.type||'').toLowerCase();if(/^(button|submit|reset)$/.test(ty))return clean(el.value)||ty;return clean(el.placeholder||el.title||el.name)}
   if(T==='TEXTAREA'||T==='SELECT')return clean(el.placeholder||el.title||el.name);
-  return clean(el.innerText||el.textContent)||clean(el.title)
+  return clean(cheap?el.textContent:(el.innerText||el.textContent))||clean(el.title)
 }
 function styleOf(el){try{return getComputedStyle(el)}catch(e){return null}}
 function visible(el){
@@ -103,9 +103,11 @@ function find(o){
   if(!o.role&&!o.name&&!o.text)return [];
   var all=document.querySelectorAll('*'),out=[],nl=o.name?o.name.toLowerCase():null,tl=o.text?o.text.toLowerCase():null,names=new Map();
   function lname(el){var v=names.get(el);if(v===undefined){v=nameOf(el).toLowerCase();names.set(el,v)}return v}
+  // The name prefilter uses textContent (no layout); innerText is read only for elements that pass it.
+  function cheapHas(el){return nameOf(el,true).toLowerCase().indexOf(nl)>=0}
   for(var i=0;i<all.length;i++){var el=all[i];
     if(o.role&&roleOf(el)!==o.role)continue;
-    if(nl&&lname(el).indexOf(nl)<0)continue;
+    if(nl&&(!cheapHas(el)||lname(el).indexOf(nl)<0))continue;
     // textContent is a cheap prefilter that does not force layout; innerText is read only for elements that pass it.
     if(tl&&(clean(el.textContent).toLowerCase().indexOf(tl)<0||clean(el.innerText||'').toLowerCase().indexOf(tl)<0))continue;
     out.push(el)}
