@@ -1389,6 +1389,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
         guard let t = owner(w) else { return }
+        if t === tab { statusBar.setLastError(nil) }
         var u = w.url?.absoluteString ?? ""
         if let c = URLComponents(string: u), c.host == "127.0.0.1", let r = c.queryItems?.first(where: { $0.name == "url" })?.value { u = r }
         t.shown = u
@@ -1424,7 +1425,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             if t === tab { ToastCenter.show(ToastSpec(body: L("toast.reader_copy"), id: "fallback")) }
         }
         record(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), error: e.localizedDescription)
-        if t === tab { statusBar.flash(L("status.error", ["msg": e.localizedDescription])) ; window.title = L("win.error") }
+        if t === tab {
+            let msg = L("status.error", ["msg": e.localizedDescription])
+            statusBar.flash(msg); statusBar.setLastError(msg); A11y.say(msg)
+            window.title = L("win.error")
+        }
     }
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { fail(w, e) }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {

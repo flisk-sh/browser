@@ -246,6 +246,18 @@ enum SelfTest {
                    fail: "address \(address(app, app.tab)), tabs \(before) -> \(app.tabs.count), loads \(loadsBefore) -> \(app.tab.loadID), loading \(app.tab.web.isLoading), field '\(f.stringValue)'", done)
         }
 
+        register("a11y-toast-announced") { app, done in
+            let saved = A11y.announce; var heard: [String] = []
+            A11y.announce = { heard.append($0) }
+            defer { A11y.announce = saved }
+            ToastCenter.show(ToastSpec(body: "selftest toast a11y one", id: "selftest-a11y"))
+            ToastCenter.show(ToastSpec(body: "selftest toast a11y two", id: "selftest-a11y"))   // replacement announces the new text once
+            A11y.say("selftest error a11y"); A11y.say("selftest error a11y")                     // coalesced
+            ToastCenter.dismiss(id: "selftest-a11y")
+            let want = ["selftest toast a11y one", "selftest toast a11y two", "selftest error a11y"]
+            done(heard == want ? .pass("announced \(heard.count) times as expected") : .fail("heard \(heard)"))
+        }
+
         register("artifacts-row-opens-pages") { app, done in
             guard control(app, label: L("nav.artifacts")) != nil else { return done(.fail("Artifacts row not on screen")) }
             guard let row = app.rows.firstIndex(where: { if case .nav(.artifacts) = $0 { return true }; return false }) else {
