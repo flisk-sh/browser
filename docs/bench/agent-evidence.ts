@@ -1,7 +1,7 @@
 // Measures how many characters each MCP tool returns for the same page (outline, accessibility tree, page text, screenshot as base64).
-// Needs the browser app running with Agent Control allowed. Run: bun bench/agent-evidence.ts
+// Needs the browser app running with Agent Control allowed. Run: bun docs/bench/agent-evidence.ts
 import { spawn } from "bun"
-const p = spawn([process.execPath, new URL("../engine/mcp.ts", import.meta.url).pathname], { stdin: "pipe", stdout: "pipe" })
+const p = spawn([process.execPath, new URL("../../engine/mcp.ts", import.meta.url).pathname], { stdin: "pipe", stdout: "pipe" })
 let id = 0; const pend = new Map<number, (r: any) => void>(); let buf = ""
 ;(async () => { for await (const c of p.stdout) { buf += new TextDecoder().decode(c); let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) { const m = JSON.parse(l); pend.get(m.id)?.(m) } } } })().catch(e => { console.error(e); process.exit(1) })
 const rpc = (method: string, params: any = {}) => new Promise<any>(r => { const i = ++id; pend.set(i, r); p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: i, method, params }) + "\n"); p.stdin.flush() })
