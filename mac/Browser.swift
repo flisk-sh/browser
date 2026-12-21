@@ -15,11 +15,32 @@ func searchURL(_ q: String) -> URL? {
     return URL(string: searchTemplate + (t.addingPercentEncoding(withAllowedCharacters: queryValueChars) ?? ""))
 }
 
-/// Address bar and palette: a URL goes as is, a dotted word without spaces gets https://, anything else is a search.
+/// A bare loopback address typed without a scheme (localhost, *.localhost, 127.0.0.1, [::1], optional :port and path) opens over http://,
+/// because local dev servers have no TLS. nil for anything else, including notlocalhost.com.
+func loopbackURL(_ s: String) -> URL? {
+    if s.contains(" ") || s.contains("://") { return nil }
+    let end = s.firstIndex(where: { "/?#".contains($0) }) ?? s.endIndex
+    let authority = String(s[s.startIndex..<end]).lowercased()
+    var host = authority, port = ""
+    if authority.hasPrefix("[") {
+        guard let close = authority.firstIndex(of: "]") else { return nil }
+        host = String(authority[authority.startIndex...close])
+        port = String(authority[authority.index(after: close)...])
+    } else if let colon = authority.firstIndex(of: ":") {
+        host = String(authority[authority.startIndex..<colon])
+        port = String(authority[colon...])
+    }
+    if !port.isEmpty && (!port.hasPrefix(":") || port.count < 2 || !port.dropFirst().allSatisfy({ $0.isASCII && $0.isNumber })) { return nil }
+    guard host == "localhost" || host.hasSuffix(".localhost") || host == "127.0.0.1" || host == "[::1]" else { return nil }
+    return URL(string: "http://" + s)
+}
+
+/// Address bar and palette: a URL goes as is, a bare loopback host gets http://, a dotted word without spaces gets https://, anything else is a search.
 func resolve(_ raw: String) -> URL {
     let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if s.isEmpty { return home }
     if s.contains("://"), let u = URL(string: s) { return u }
+    if let u = loopbackURL(s) { return u }
     if !s.contains(" "), s.contains("."), let u = URL(string: "https://" + s) { return u }
     return searchURL(s) ?? home
 }
