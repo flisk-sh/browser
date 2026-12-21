@@ -180,7 +180,7 @@ final class UpdateChecker {
 
     func localVersions(done: @escaping (_ bun: String, _ app: String) -> Void) {
         DispatchQueue.global(qos: .utility).async {
-            let b = self.bunCache ?? runTool(NSHomeDirectory() + "/.bun/bin/bun", ["--version"], timeout: 4).trimmingCharacters(in: .whitespacesAndNewlines)
+            let b = self.bunCache ?? TerminalPane.bunPath().map { runTool($0, ["--version"], timeout: 4) } ?? "".trimmingCharacters(in: .whitespacesAndNewlines)
             self.bunCache = b
             let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
             let sha = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""

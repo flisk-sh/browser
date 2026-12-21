@@ -1320,7 +1320,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func startEngine() {
         guard !isPrivate else { return }
-        let bun = NSHomeDirectory() + "/.bun/bin/bun"
+        // The same resolver as the terminal pane (PATH, ~/.bun/bin, /opt/homebrew/bin, ...); without Bun, pages load straight in WebKit.
+        guard let bun = TerminalPane.bunPath() else {
+            bunMode = false
+            engineExit = L("term.no_bun", ["cmd": TerminalPane.bunInstall])
+            return
+        }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bun)
         p.arguments = [engineDir().appendingPathComponent("engine.ts").path]
@@ -1341,7 +1346,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             s.engine = nil; s.engineReady = false; s.refreshChrome()
         } }
         engineExit = nil
-        try? p.run(); engine = p
+        do { try p.run(); engine = p } catch {
+            err.fileHandleForReading.readabilityHandler = nil
+            engineExit = error.localizedDescription; bunMode = false
+        }
     }
     @objc func toggleEngine() {
         bunMode.toggle()
