@@ -101,13 +101,15 @@ function find(o){
     try{document.querySelector(o.selector)}catch(e){throw new Error('invalid selector: '+e.message)}
     return [].slice.call(l)}
   if(!o.role&&!o.name&&!o.text)return [];
-  var all=document.querySelectorAll('*'),out=[],nl=o.name?o.name.toLowerCase():null,tl=o.text?o.text.toLowerCase():null;
+  var all=document.querySelectorAll('*'),out=[],nl=o.name?o.name.toLowerCase():null,tl=o.text?o.text.toLowerCase():null,names=new Map();
+  function lname(el){var v=names.get(el);if(v===undefined){v=nameOf(el).toLowerCase();names.set(el,v)}return v}
   for(var i=0;i<all.length;i++){var el=all[i];
     if(o.role&&roleOf(el)!==o.role)continue;
-    if(nl&&nameOf(el).toLowerCase().indexOf(nl)<0)continue;
-    if(tl&&clean(el.innerText||'').toLowerCase().indexOf(tl)<0)continue;
+    if(nl&&lname(el).indexOf(nl)<0)continue;
+    // textContent is a cheap prefilter that does not force layout; innerText is read only for elements that pass it.
+    if(tl&&(clean(el.textContent).toLowerCase().indexOf(tl)<0||clean(el.innerText||'').toLowerCase().indexOf(tl)<0))continue;
     out.push(el)}
-  if(nl){out.sort(function(a,b){return (nameOf(a).toLowerCase()===nl?0:1)-(nameOf(b).toLowerCase()===nl?0:1)})}
+  if(nl){var rank=new Map();out.forEach(function(e){rank.set(e,lname(e)===nl?0:1)});out.sort(function(a,b){return rank.get(a)-rank.get(b)})}
   return out
 }
 function attrs(el){
