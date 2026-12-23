@@ -1,12 +1,11 @@
-/* Flisk Browser. Warm paper, serif headings, one accent, and the app's own warm dark around its windows.
-   System fonts only, so the page asks for no font files. */
+/* Flisk Browser. Warm paper, one accent, and the app's own warm dark around its windows.
+   Typeface: Flisk Sans, from the shared stylesheet linked in index.html and 404.html. */
 :root {
   color-scheme: light;
   --page: #f6f4ef; --card: #fff; --tint: #ece7de; --line: #ddd6ca;
   --ink: #231e1a; --soft: #5e554d; --accent: #a8430d; --accent-deep: #8a360a;
   --night: #27221f; --night-ink: #f4efe8; --night-soft: #c5bbb0;
-  --serif: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif;
-  --sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
+  --sans: "Flisk Sans", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
@@ -24,9 +23,9 @@ flisk-bar { overflow-x: clip; }
 .narrow { width: min(100% - 48px, 680px); }
 
 h1, h2, p, ul, figure { margin: 0; }
-h1, h2 { font-family: var(--serif); font-weight: 500; text-wrap: balance; }
-h1 { font-size: clamp(2.75rem, 6vw, 4.75rem); line-height: 1.04; letter-spacing: -0.028em; }
-h2 { font-size: clamp(2rem, 3.8vw, 3rem); line-height: 1.1; letter-spacing: -0.022em; }
+h1, h2 { font-weight: 450; letter-spacing: -0.016em; text-wrap: balance; }
+h1 { font-size: clamp(2.75rem, 6vw, 4.75rem); line-height: 1.04; }
+h2 { font-size: clamp(2rem, 3.8vw, 3rem); line-height: 1.1; }
 .lede { max-width: 32em; margin-top: 20px; color: var(--soft); font-size: 1.1875rem; line-height: 1.55; text-wrap: pretty; }
 
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; margin-top: 30px; }
@@ -66,7 +65,7 @@ section:not(.hero) { padding-block: clamp(80px, 10vw, 140px); }
 .terminal b { color: #f2a672; font-weight: 600; }
 .terminal figcaption { margin-top: 12px; font-size: 0.875rem; }
 
-.said { padding: 0; list-style: none; font: italic 400 clamp(1.75rem, 3.6vw, 2.75rem)/1.55 var(--serif); letter-spacing: -0.015em; }
+.said { padding: 0; list-style: none; font: 450 clamp(1.75rem, 3.6vw, 2.75rem)/1.55 var(--sans); letter-spacing: -0.016em; }
 .said li:nth-child(1), .said li:nth-child(5) { color: #6f655c; }
 .say p { color: var(--soft); }
 .more { font-weight: 560; }
