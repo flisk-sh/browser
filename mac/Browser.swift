@@ -705,7 +705,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let dOn = cur?.device.on == true
         cmd("device", dOn ? L("cmd.device_exit") : L("cmd.device"), "ipad.and.iphone", "\u{2325}\u{2318}M", L("cmd.device_sub"), ["device", "responsive", "mobile", "iphone", "ipad", "android", "viewport", "resize"]) { [weak self] in self?.toggleDevice() }
         if dOn { cmd("rotate", L("cmd.rotate"), "rotate.right", "\u{2325}\u{2318}R", nil, ["rotate", "landscape", "portrait"]) { [weak self] in self?.rotateDevice() } }
-        if dOn || !q.isEmpty { for p in DeviceCatalog.all where p.id != "responsive" { cmd("device." + p.id, L("cmd.preview_as", ["name": p.display]), p.symbol, nil, "\(Int(p.w)) x \(Int(p.h))", [p.group.lowercased(), "ua", "device", "preview"]) { [weak self] in self?.setDevice(p.id) } } }
+        if dOn || !q.isEmpty { for p in DeviceCatalog.all where p.id != "responsive" { cmd("device." + p.id, L("cmd.preview_as", ["name": p.display]), p.symbol, nil, "\(Int(p.page(landscape: false).width)) x \(Int(p.page(landscape: false).height))", [p.group.lowercased(), "ua", "device", "preview"]) { [weak self] in self?.setDevice(p.id) } } }
         if dOn { for (n, v) in UAs.options { cmd("ua." + n, L("cmd.ua", ["name": uaName(n)]), "person.crop.rectangle", nil, nil, ["ua", "user agent"]) { [weak self] in self?.setUserAgent(v) } } }
         if let c = cur, let u = Simulator.webURL(for: tabURL(c)) { cmd("sim", L("cmd.sim"), "iphone.gen3", "\u{21E7}\u{2318}I", u.host, ["simulator", "xcode", "ios", "simctl", "iphone"]) { [weak self] in self?.openInSimulator() } }
         cmd("layout", L("cmd.layout"), "rectangle.split.3x1", "⇧⌘L", L("cmd.layout_sub"), ["layout", "panes", "split"]) { [weak self] in self?.showChooser() }

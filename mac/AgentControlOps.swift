@@ -285,8 +285,11 @@ extension AgentControl {
             if item == nil { break }
         }
         guard let it = item, let action = it.action else { return done(fail("no menu item \"\(path)\"")) }
+        // A menu itself ("Tools") carries AppKit's own submenuAction:, which nothing implements for us: sending it ended the app.
+        if it.hasSubmenu { return done(fail("\"\(path)\" is a menu; name one of its items: " + (it.submenu?.items.map(\.title).filter { !$0.isEmpty }.joined(separator: ", ") ?? ""))) }
         if action == #selector(NSApplication.terminate(_:)) { return done(fail("quitting is not available through Agent Control")) }
         let before = appState(app)
+        guard NSApp.target(forAction: action, to: it.target, from: it) != nil else { return done(fail("\"\(path)\" cannot run now")) }
         _ = NSApp.sendAction(action, to: it.target, from: it)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { done(["ok": true, "performed": it.title, "effect": stateDiff(before, appState(app))]) }
     }

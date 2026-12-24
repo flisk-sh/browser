@@ -4,9 +4,23 @@ import WebKit
 // Responsive device preview: per-tab size + user agent for the page card. Size and UA, plus touch events and
 // an on-screen keyboard from MobileShim (devicePixelRatio is not emulated). Local only, no network of its own.
 
+/// What the phone's own browser keeps of the screen: the status bar, the address bar, and in landscape the sides by the camera.
+/// A page never gets that part, so a preview at the full screen size hid everything that did not fit (docs/adr/0004).
+struct BrowserBars {
+    var top: CGFloat = 0, bottom: CGFloat = 0, side: CGFloat = 0
+    static let none = BrowserBars()
+}
+
 struct DevicePreset {
     let id: String, name: String, symbol: String, w: CGFloat, h: CGFloat, ua: String?, group: String
+    var portrait = BrowserBars.none, landscape = BrowserBars.none
     var fixedOrientation: Bool { group == "Desktop" }
+    func bars(landscape on: Bool) -> BrowserBars { on ? landscape : portrait }
+    /// The part of the screen a page gets.
+    func page(landscape on: Bool) -> CGSize {
+        let s = on ? CGSize(width: h, height: w) : CGSize(width: w, height: h), b = bars(landscape: on)
+        return CGSize(width: s.width - 2 * b.side, height: s.height - b.top - b.bottom)
+    }
 }
 
 enum UAs {
@@ -23,11 +37,16 @@ enum UAs {
 
 enum DeviceCatalog {
     static let all: [DevicePreset] = [
-        DevicePreset(id: "iphone-se", name: "iPhone SE", symbol: "iphone.gen1", w: 375, h: 667, ua: UAs.iphone, group: "Phones"),
-        DevicePreset(id: "iphone15", name: "iPhone 15 / 16", symbol: "iphone.gen3", w: 393, h: 852, ua: UAs.iphone, group: "Phones"),
-        DevicePreset(id: "iphone-max", name: "iPhone Pro Max", symbol: "iphone.gen3", w: 430, h: 932, ua: UAs.iphone, group: "Phones"),
-        DevicePreset(id: "pixel8", name: "Pixel 8", symbol: "iphone.gen3", w: 412, h: 915, ua: UAs.android, group: "Phones"),
-        DevicePreset(id: "galaxy-s24", name: "Galaxy S24", symbol: "iphone.gen3", w: 360, h: 780, ua: UAs.android, group: "Phones"),
+        DevicePreset(id: "iphone-se", name: "iPhone SE", symbol: "iphone.gen1", w: 375, h: 667, ua: UAs.iphone, group: "Phones",
+                     portrait: BrowserBars(top: 20, bottom: 99), landscape: BrowserBars(top: 50)),
+        DevicePreset(id: "iphone15", name: "iPhone 15 / 16", symbol: "iphone.gen3", w: 393, h: 852, ua: UAs.iphone, group: "Phones",
+                     portrait: BrowserBars(top: 59, bottom: 134), landscape: BrowserBars(top: 50, side: 59)),
+        DevicePreset(id: "iphone-max", name: "iPhone Pro Max", symbol: "iphone.gen3", w: 430, h: 932, ua: UAs.iphone, group: "Phones",
+                     portrait: BrowserBars(top: 59, bottom: 134), landscape: BrowserBars(top: 50, side: 59)),
+        DevicePreset(id: "pixel8", name: "Pixel 8", symbol: "iphone.gen3", w: 412, h: 915, ua: UAs.android, group: "Phones",
+                     portrait: BrowserBars(top: 76), landscape: BrowserBars(top: 52)),
+        DevicePreset(id: "galaxy-s24", name: "Galaxy S24", symbol: "iphone.gen3", w: 360, h: 780, ua: UAs.android, group: "Phones",
+                     portrait: BrowserBars(top: 76), landscape: BrowserBars(top: 52)),
         DevicePreset(id: "ipad-mini", name: "iPad mini", symbol: "ipad.gen1", w: 744, h: 1133, ua: UAs.ipad, group: "Tablets"),
         DevicePreset(id: "ipad-11", name: "iPad Pro 11", symbol: "ipad", w: 834, h: 1194, ua: UAs.ipad, group: "Tablets"),
         DevicePreset(id: "ipad-13", name: "iPad Pro 13", symbol: "ipad", w: 1024, h: 1366, ua: UAs.ipad, group: "Tablets"),
@@ -51,6 +70,9 @@ final class DeviceState {
         if landscape && !p.fixedOrientation { s = CGSize(width: s.height, height: s.width) }
         return s
     }
+    var bars: BrowserBars { preset?.bars(landscape: landscape) ?? .none }
+    /// What the page gets: the screen without the browser's own bars.
+    var pageSize: CGSize { CGSize(width: size.width - 2 * bars.side, height: size.height - bars.top - bars.bottom) }
     var effectiveUA: String? { customUA ?? preset?.ua }
 }
 
@@ -73,6 +95,9 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
     let close = HoverButton(symbol: "xmark", key: "tip.device_exit", args: ["keys": "\u{2325}\u{2318}M"], size: 12, box: 26)
     let zoom = label("100%", size: 12, color: Theme.text3)
     let uaDot = Surface()
+    /// The phone's own bars around the page: the clock at the top, the address in the bar the device has it in.
+    let screen = Surface(), addressPill = Surface(), clock = label("9:41", size: 15, color: Theme.text), address = label("", size: 14, color: Theme.text2)
+    private var urlWatch: NSKeyValueObservation?
     static let barH: CGFloat = 32
     weak var web: WKWebView?
     /// The width fields keep 48 pt only while they are editable (Responsive); otherwise they hug their digits.
@@ -129,8 +154,14 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
             line.leadingAnchor.constraint(equalTo: barBG.leadingAnchor), line.trailingAnchor.constraint(equalTo: barBG.trailingAnchor),
             line.bottomAnchor.constraint(equalTo: barBG.bottomAnchor), line.heightAnchor.constraint(equalToConstant: 1),
         ])
+        screen.fill = Theme.statusBG; screen.passthrough = true
+        addressPill.fill = Theme.hover; addressPill.radius = 11; addressPill.passthrough = true
+        clock.font = .systemFont(ofSize: 15, weight: .semibold); address.alignment = .center; address.lineBreakMode = .byTruncatingMiddle
+        for v in [clock, address] { v.translatesAutoresizingMaskIntoConstraints = true }
+        for v in [screen, addressPill, clock, address] as [NSView] { v.setAccessibilityElement(false); host.addSubview(v) }
         host.addSubview(web)
         web.autoresizingMask = []
+        urlWatch = web.observe(\.url, options: [.initial, .new]) { [weak self] w, _ in self?.address.stringValue = w.url?.host ?? "" }
         sync()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -146,7 +177,7 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
         wField.isBordered = resp; hField.isBordered = resp
         wField.drawsBackground = resp; hField.drawsBackground = resp
         wField.textColor = resp ? Theme.text : Theme.text2; hField.textColor = wField.textColor
-        wField.stringValue = "\(Int(s.size.width))"; hField.stringValue = "\(Int(s.size.height))"
+        wField.stringValue = "\(Int(s.pageSize.width))"; hField.stringValue = "\(Int(s.pageSize.height))"
         rotate.isEnabled = !(p?.fixedOrientation ?? true)
         uaDot.isHidden = s.customUA == nil
         ua.toolTip = L(s.customUA == nil ? "tip.ua_default" : "tip.ua_override")
@@ -169,10 +200,29 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
         let frame = NSRect(x: ((b.width - hw) / 2).rounded(), y: ((b.height - bh - hh) / 2).rounded(), width: hw, height: hh)
         host.frame = frame
         host.setBoundsSize(s)                       // scaled bounds: layout width stays truthful for CSS media queries
-        web?.frame = NSRect(origin: .zero, size: s)
+        let bars = state.bars, page = state.pageSize
+        web?.frame = NSRect(x: bars.side, y: bars.bottom, width: page.width, height: page.height)
+        layoutBars(bars, s)
         frameOutline.frame = frame.insetBy(dx: -1, dy: -1)
         zoom.stringValue = "\(Int((k * 100).rounded()))%"
         zoom.toolTip = L(k < 1 ? "tip.scaled" : "tip.actual")
+    }
+
+    private func layoutBars(_ b: BrowserBars, _ s: CGSize) {
+        let shown = b.top + b.bottom + b.side > 0
+        screen.isHidden = !shown; screen.frame = NSRect(origin: .zero, size: s)
+        // Safari on a phone held upright has the address at the bottom; Chrome, and Safari in landscape, have it at the top.
+        let below = b.bottom > 0
+        clock.isHidden = !(shown && s.height > s.width && b.top >= 20)
+        clock.sizeToFit()
+        let clockH = below ? b.top : 24
+        clock.frame.origin = CGPoint(x: 28, y: s.height - clockH + ((clockH - clock.frame.height) / 2).rounded())
+        let pillH = min(36, (below ? b.bottom : b.top) - 10)
+        addressPill.isHidden = !shown || pillH < 20; address.isHidden = addressPill.isHidden
+        let y = below ? b.bottom - 10 - pillH : s.height - b.top + 6
+        addressPill.frame = NSRect(x: b.side + 14, y: y, width: s.width - 2 * b.side - 28, height: pillH)
+        let h = address.intrinsicContentSize.height
+        address.frame = NSRect(x: addressPill.frame.minX + 12, y: (y + (pillH - h) / 2).rounded(), width: addressPill.frame.width - 24, height: h)
     }
 
     func pickPreset() {
@@ -180,7 +230,7 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
         for g in DeviceCatalog.groups {
             let h = NSMenuItem(title: L("dev.group." + g), action: nil, keyEquivalent: ""); h.isEnabled = false; m.addItem(h)
             for p in DeviceCatalog.all where p.group == g {
-                let i = m.addItem(withTitle: "\(p.display)  \(Int(p.w))\u{00D7}\(Int(p.h))", action: #selector(chosePreset(_:)), keyEquivalent: "")
+                let i = m.addItem(withTitle: "\(p.display)  \(Int(p.page(landscape: false).width))\u{00D7}\(Int(p.page(landscape: false).height))", action: #selector(chosePreset(_:)), keyEquivalent: "")
                 i.target = self; i.representedObject = p.id; i.image = sym(p.symbol, 12)
                 i.state = state.preset?.id == p.id ? .on : .off
             }

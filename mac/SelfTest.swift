@@ -931,6 +931,7 @@ enum SelfTest {
         seedFirstClick(app)
         seedImport()
         seedAlign2_device(app)
+        seedDevice(app)
         seedAlign2_status(app)
         seedAlign2_sidebar(app)
         seedAlign2_overlays(app)
