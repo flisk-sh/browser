@@ -345,6 +345,8 @@ Start the reader and give it a URL. It drops scripts, styles, navigation and for
 
 ### `Step 2` Give an agent the MCP tools
 
+<a href="https://mcps.flisk.si/#flisk-browser"><img width="380" height="200" src="https://mcps.flisk.si/card/flisk-browser.svg" alt="Flisk Browser MCP server"></a>
+
 Add `engine/mcp.ts` as an MCP server. `fetch_page` returns the page as Markdown, capped in size. The server lists its tools, then `fetch_page` returns the page. The test page is on 127.0.0.1, so this run sets `BROWSER_ALLOW_PRIVATE_FETCH=1`, as the first line of the capture shows. Without it you get the refusal in Step 3. A public page needs no flag. Output for the same page as Step 1:
 
 ![feature-2: Terminal output: the MCP server lists its tools and, with the private-fetch flag set fetch_page returns the local page as Markdown](docs/images/feature-2.png)
