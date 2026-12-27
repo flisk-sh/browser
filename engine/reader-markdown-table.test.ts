@@ -15,6 +15,8 @@ beforeAll(() => {
         <tr><td>Test</td><td>bun test</td></tr>
       </table>
       <p>Use <strong>Bun</strong> for these commands.</p>
+      <ol><li>Install Bun</li><li>Run the tests</li></ol>
+      <ul><li>Read the documentation</li></ul>
     </article>`, { headers: { "content-type": "text/html; charset=utf-8" } }),
   })
 })
@@ -29,6 +31,8 @@ test("the reader keeps adjacent table cells separate in Markdown", async () => {
   expect(markdown).toContain(`Start | [bun run dev](${new URL("/docs/start", source)})`)
   expect(markdown).toContain("Test | bun test")
   expect(markdown).toContain("Use Bun for these commands.")
+  expect(markdown).toContain("1. Install Bun\n2. Run the tests")
+  expect(markdown).toContain("- Read the documentation")
 })
 
 test("keeps cells separate when HTML omits closing tags", () => {
@@ -37,4 +41,14 @@ test("keeps cells separate when HTML omits closing tags", () => {
 
 test("ignores comments between explicitly closed cells", () => {
   expect(toMarkdown("<table><tr><td>Action</td><!-- <td>ignored</td> --><td>Command</td></tr></table>")).toBe("Action | Command")
+})
+
+test("preserves ordered list numbering and resets for consecutive lists", () => {
+  const markdown = toMarkdown("<ol><li>one</li><li>two</li></ol><ul><li>bullet</li></ul><ol><li>again</li></ol>")
+  expect(markdown.split(/\n+/)).toEqual(["1. one", "2. two", "- bullet", "1. again"])
+})
+
+test("nested lists count only their own items", () => {
+  const markdown = toMarkdown("<ol><li>outer<ul><li>inner</li></ul></li><li>next</li></ol>")
+  expect(markdown.split(/\n+/)).toEqual(["1. outer", "    - inner", "2. next"])
 })

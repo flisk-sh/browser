@@ -159,7 +159,21 @@ export function toMarkdown(html: string): string {
   }
   s = s.replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, t) => "\n\n" + "#".repeat(+n) + " " + t.replace(/<[^>]+>/g, "").trim() + "\n\n")
   s = s.replace(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, h, t) => { const x = t.replace(/<[^>]+>/g, "").trim(); return x ? `[${x}](${h})` : "" })
-  s = s.replace(/<li[^>]*>/gi, "\n- ").replace(/<(p|div|section|article|tr|br|ul|ol|table|blockquote|pre)[^>]*>/gi, "\n").replace(/<\/(p|div|section|article|tr|ul|ol|table|blockquote|pre)>/gi, "\n")
+  const lists: { tag: string; next: number }[] = []
+  s = s.replace(/<(\/?)(ol|ul|li)(?=[\s>])[^>]*>/gi, (_, closing, name) => {
+    const tag = name.toLowerCase()
+    if (tag === "li") {
+      if (closing) return ""
+      const list = lists[lists.length - 1]
+      const prefix = list?.tag === "ol" ? `${list.next++}. ` : "- "
+      return "\n" + "    ".repeat(Math.min(12, Math.max(0, lists.length - 1))) + prefix
+    }
+    if (closing) {
+      if (lists[lists.length - 1]?.tag === tag) lists.pop()
+    } else lists.push({ tag, next: 1 })
+    return "\n"
+  })
+  s = s.replace(/<(p|div|section|article|tr|br|table|blockquote|pre)[^>]*>/gi, "\n").replace(/<\/(p|div|section|article|tr|table|blockquote|pre)>/gi, "\n")
   s = s.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
   return s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
 }
