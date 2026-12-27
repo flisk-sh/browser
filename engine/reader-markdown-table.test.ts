@@ -55,5 +55,6 @@ test("escapes image labels and destinations without interpreting them as markup"
 })
 
 test("keeps readable alt text without exposing an unsafe image destination", () => {
-  expect(toMarkdown('<img src="javascript:alert(1)" alt="Sales"><img alt="No source">')).toBe("SalesNo source")
+  expect(toMarkdown('<img src="javascript:alert(1)" alt="Sales"><img alt="No source">')).toBe("SalesNo source") 
+    expect(toMarkdown('<p>Before <img src="data:image/png;base64,iVBORw0KGgo=" alt="Sales chart"> after</p>')).toBe("Before Sales chart after")
 })
