@@ -175,7 +175,7 @@ export function toMarkdown(html: string): string {
       if (!alt) { e.remove(); return }
       const src = attrText(e.getAttribute("src") ?? "").trim()
       const destination = src.replace(/[\s()<>\\]/g, c => c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c))
-      const md = src && (safeUrl(src) || isImgData(src)) ? `![${alt}](${destination})` : alt
+      const md = src && safeUrl(src) ? `![${alt}](${destination})` : alt
       e.replace(imageMarker + images.push(md) + "\uE001")
     } }).transform(s)
   }
