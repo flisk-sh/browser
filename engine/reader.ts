@@ -159,7 +159,8 @@ export function toMarkdown(html: string): string {
   }
   s = s.replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, t) => "\n\n" + "#".repeat(+n) + " " + t.replace(/<[^>]+>/g, "").trim() + "\n\n")
   s = s.replace(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, h, t) => { const x = t.replace(/<[^>]+>/g, "").trim(); return x ? `[${x}](${h})` : "" })
-  s = s.replace(/<li[^>]*>/gi, "\n- ").replace(/<(p|div|section|article|tr|br|ul|ol|table|blockquote|pre)[^>]*>/gi, "\n").replace(/<\/(p|div|section|article|tr|ul|ol|table|blockquote|pre)>/gi, "\n")
+  s = s.replace(/<li[^>]*>/gi, "\n- ")
+  s = s.replace(/<(p|div|section|article|tr|br|ul|ol|table|blockquote|pre|dl|dt|dd|details|summary)[^>]*>/gi, "\n").replace(/<\/(p|div|section|article|tr|ul|ol|table|blockquote|pre|dl|dt|dd|details|summary)>/gi, "\n")
   s = s.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
   return s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
 }

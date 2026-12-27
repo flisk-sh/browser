@@ -38,3 +38,13 @@ test("keeps cells separate when HTML omits closing tags", () => {
 test("ignores comments between explicitly closed cells", () => {
   expect(toMarkdown("<table><tr><td>Action</td><!-- <td>ignored</td> --><td>Command</td></tr></table>")).toBe("Action | Command")
 })
+
+test("keeps definition terms and descriptions on separate lines", () => {
+  const markdown = toMarkdown("<p>Before</p><dl class=\"glossary\"><dt>Term</dt><dd>Meaning</dd><dt>Second</dt><dd>Explanation</dd></dl><p>After</p>")
+  expect(markdown.split(/\n+/)).toEqual(["Before", "Term", "Meaning", "Second", "Explanation", "After"])
+})
+
+test("keeps disclosure summary and body separate from surrounding text", () => {
+  const markdown = toMarkdown("<p>Before</p><details open><summary>More</summary>text</details><p>After</p>")
+  expect(markdown.split(/\n+/)).toEqual(["Before", "More", "text", "After"])
+})
