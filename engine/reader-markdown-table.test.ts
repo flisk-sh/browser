@@ -15,6 +15,8 @@ beforeAll(() => {
         <tr><td>Test</td><td>bun test</td></tr>
       </table>
       <p>Use <strong>Bun</strong> for these commands.</p>
+      <ol><li>Install Bun</li><li>Run the tests</li></ol>
+      <ul><li>Read the documentation</li></ul>
       <a href="/report"><img src="/chart.png" alt="Sales by month"></a>
     </article>`, { headers: { "content-type": "text/html; charset=utf-8" } }),
   })
@@ -30,6 +32,8 @@ test("the reader keeps adjacent table cells separate in Markdown", async () => {
   expect(markdown).toContain(`Start | [bun run dev](${new URL("/docs/start", source)})`)
   expect(markdown).toContain("Test | bun test")
   expect(markdown).toContain("Use Bun for these commands.")
+  expect(markdown).toContain("1. Install Bun\n2. Run the tests")
+  expect(markdown).toContain("- Read the documentation")
   expect(markdown).toContain(`[![Sales by month](${new URL("/chart.png", source)})](${new URL("/report", source)})`)
 })
 
@@ -79,4 +83,19 @@ test("decodes entities once and preserves unknown references", () => {
 
 test("preserves malformed and invalid numeric references without throwing", () => {
   expect(toMarkdown("<p>&#x; &#-1; &#xD800; &#1114112; &#9999999999999999999999999999999999999999; &#0; &#x110000;</p>")).toBe("&#x; &#-1; &#xD800; &#1114112; &#9999999999999999999999999999999999999999; &#0; &#x110000;")
+})
+
+test("preserves ordered list numbering and resets for consecutive lists", () => {
+  const markdown = toMarkdown("<ol><li>one</li><li>two</li></ol><ul><li>bullet</li></ul><ol><li>again</li></ol>")
+  expect(markdown.split(/\n+/)).toEqual(["1. one", "2. two", "- bullet", "1. again"])
+})
+
+test("nested lists count only their own items", () => {
+  const markdown = toMarkdown("<ol><li>outer<ul><li>inner</li></ul></li><li>next</li></ol>")
+  expect(markdown.split(/\n+/)).toEqual(["1. outer", "    - inner", "2. next"])
+})
+
+test("keeps a list item's first paragraph on the marker line", () => {
+  const markdown = toMarkdown("<ol><li><p>one</p></li><li>\n  <div><p>two</p></div></li></ol>")
+  expect(markdown.split(/\n+/)).toEqual(["1. one", "2. two"])
 })
