@@ -181,6 +181,8 @@ export function toMarkdown(html: string): string {
   }
   s = s.replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, t) => "\n\n" + "#".repeat(+n) + " " + t.replace(/<[^>]+>/g, "").trim() + "\n\n")
   s = s.replace(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, h, t) => { const x = t.replace(/<[^>]+>/g, "").trim(); return x ? `[${x}](${h})` : "" })
+  // A list item's first paragraph stays on the marker's line.
+  s = s.replace(/(<li(?=[\s>])[^>]*>)(?:\s*<(?:p|div|section|article)(?=[\s>])[^>]*>)+\s*/gi, "$1")
   const lists: { tag: string; next: number }[] = []
   s = s.replace(/<(\/?)(ol|ul|li)(?=[\s>])[^>]*>/gi, (_, closing, name) => {
     const tag = name.toLowerCase()
@@ -196,6 +198,6 @@ export function toMarkdown(html: string): string {
     return "\n"
   })
   s = s.replace(/<(p|div|section|article|tr|br|table|blockquote|pre|dl|dt|dd|details|summary)[^>]*>/gi, "\n").replace(/<\/(p|div|section|article|tr|table|blockquote|pre|dl|dt|dd|details|summary)>/gi, "\n")
-  s = decodeMarkdown(s.replace(/<[^>]+>/g, "")).replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  s = decodeMarkdown(s.replace(/<[^>]+>/g, ""))
   return s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
 }

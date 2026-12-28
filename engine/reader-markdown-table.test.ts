@@ -74,3 +74,8 @@ test("nested lists count only their own items", () => {
   const markdown = toMarkdown("<ol><li>outer<ul><li>inner</li></ul></li><li>next</li></ol>")
   expect(markdown.split(/\n+/)).toEqual(["1. outer", "    - inner", "2. next"])
 })
+
+test("keeps a list item's first paragraph on the marker line", () => {
+  const markdown = toMarkdown("<ol><li><p>one</p></li><li>\n  <div><p>two</p></div></li></ol>")
+  expect(markdown.split(/\n+/)).toEqual(["1. one", "2. two"])
+})
