@@ -67,3 +67,8 @@ test("reads a page with a tag that has thousands of attributes quickly", async (
     expect(html).not.toMatch(/onclick|onload/)
   } finally { page.stop(true) }
 })
+
+test("takes a link's address from its own href, not from text in another attribute", () => {
+  expect(toMarkdown(`<a title='href="/wrong"' href="/right">Go</a>`)).toBe("[Go](/right)")
+  expect(toMarkdown(`<a title="see href='/wrong' x" data-href="/wrong" class="k"HREF="/right">Go</a>`)).toBe("[Go](/right)")
+})

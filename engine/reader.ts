@@ -209,6 +209,11 @@ function onTags(s: string, rules: (s: string) => string): string {
   const end = s.lastIndexOf(">") + 1
   return rules(s.slice(0, end)) + s.slice(end)
 }
+/** The quoted href of an opening tag. Reads whole attributes, so an href written inside another value does not count. */
+function href(tag: string): string | undefined {
+  for (const [, name, value] of tag.slice(2).matchAll(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'[^']*'|[^\s"']\S*)?)?/g))
+    if (value !== undefined && name.toLowerCase() === "href") return value
+}
 const stripTags = (s: string) => onTags(s, t => t.replace(/<[^>]+>/g, ""))
 /** The text of code, with <br> as a line break and every other tag dropped. */
 function codeText(s: string): string {
@@ -279,7 +284,6 @@ export function toMarkdown(html: string): string {
   }
   s = onTags(s, t => replacePairs(t, /<h[1-6][^>]*>/gi, o => new RegExp(`</h${o[2]}>`, "gi"),
     (inner, o) => "\n\n" + "#".repeat(+o[2]) + " " + stripTags(inner).trim() + "\n\n"))
-  const href = (tag: string) => /[\s"']href="([^"]*)"/i.exec(tag)?.[1]
   s = replacePairs(s, /<a /gi, o => href(o) === undefined ? null : /<\/a>/gi, (inner, o) => { const x = stripTags(inner).trim(); return x ? `[${x}](${href(o)})` : "" }, true)
   // A list item's first paragraph stays on the marker's line.
   s = onTags(s, t => t.replace(/(<li(?=[\s>])[^>]*>)((?:\s*<(?:p|div|section|article)(?=[\s>])[^>]*>)*)\s*/gi, (all, li, first) => first ? li : all))
