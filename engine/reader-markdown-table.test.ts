@@ -48,3 +48,15 @@ test("keeps disclosure summary and body separate from surrounding text", () => {
   const markdown = toMarkdown("<p>Before</p><details open><summary>More</summary>text</details><p>After</p>")
   expect(markdown.split(/\n+/)).toEqual(["Before", "More", "text", "After"])
 })
+
+test("decodes common named and numeric entities in Markdown", () => {
+  expect(toMarkdown("<p>a &hellip; &mdash; &#8364; &#x1F600; &eacute; &Eacute; &ldquo;hello&rdquo;</p>")).toBe("a … — € 😀 é É “hello”")
+})
+
+test("decodes entities once and preserves unknown references", () => {
+  expect(toMarkdown("<p>&amp;lt; &amp;#65; &amp;amp; &notARealEntity; &constructor; &lt;b&gt;</p>")).toBe("&lt; &#65; &amp; &notARealEntity; &constructor; <b>")
+})
+
+test("preserves malformed and invalid numeric references without throwing", () => {
+  expect(toMarkdown("<p>&#x; &#-1; &#xD800; &#1114112; &#9999999999999999999999999999999999999999; &#0; &#x110000;</p>")).toBe("&#x; &#-1; &#xD800; &#1114112; &#9999999999999999999999999999999999999999; &#0; &#x110000;")
+})
