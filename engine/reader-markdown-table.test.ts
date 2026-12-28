@@ -17,6 +17,7 @@ beforeAll(() => {
       <p>Use <strong>Bun</strong> for these commands.</p>
       <ol><li>Install Bun</li><li>Run the tests</li></ol>
       <ul><li>Read the documentation</li></ul>
+      <a href="/report"><img src="/chart.png" alt="Sales by month"></a>
     </article>`, { headers: { "content-type": "text/html; charset=utf-8" } }),
   })
 })
@@ -33,6 +34,7 @@ test("the reader keeps adjacent table cells separate in Markdown", async () => {
   expect(markdown).toContain("Use Bun for these commands.")
   expect(markdown).toContain("1. Install Bun\n2. Run the tests")
   expect(markdown).toContain("- Read the documentation")
+  expect(markdown).toContain(`[![Sales by month](${new URL("/chart.png", source)})](${new URL("/report", source)})`)
 })
 
 test("keeps cells separate when HTML omits closing tags", () => {
@@ -41,6 +43,24 @@ test("keeps cells separate when HTML omits closing tags", () => {
 
 test("ignores comments between explicitly closed cells", () => {
   expect(toMarkdown("<table><tr><td>Action</td><!-- <td>ignored</td> --><td>Command</td></tr></table>")).toBe("Action | Command")
+})
+
+test("preserves descriptive images and ignores decorative ones", () => {
+  expect(toMarkdown('<p>Before <img src="https://a.b/c.png" alt="Sales by month"> after</p>')).toBe("Before ![Sales by month](https://a.b/c.png) after")
+  expect(toMarkdown('<img src="/decorative" alt=""><img src="/missing"><img src="/spaces" alt="  ">')).toBe("")
+})
+
+test("preserves a linked image and handles quoted attribute order", () => {
+  expect(toMarkdown('<a href="/report"><img alt=\'Sales by month\' src=\'/chart.png\'></a>')).toBe("[![Sales by month](/chart.png)](/report)")
+})
+
+test("escapes image labels and destinations without interpreting them as markup", () => {
+  expect(toMarkdown('<img src="/chart(1).png?x=1&amp;y=2" alt="Sales [Q1] &amp; &lt;Q2&gt;">')).toBe(String.raw`![Sales \[Q1\] & \<Q2\>](/chart%281%29.png?x=1&y=2)`)
+})
+
+test("keeps readable alt text without exposing an unsafe image destination", () => {
+  expect(toMarkdown('<img src="javascript:alert(1)" alt="Sales"><img alt="No source">')).toBe("SalesNo source") 
+    expect(toMarkdown('<p>Before <img src="data:image/png;base64,iVBORw0KGgo=" alt="Sales chart"> after</p>')).toBe("Before Sales chart after")
 })
 
 test("keeps definition terms and descriptions on separate lines", () => {

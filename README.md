@@ -172,7 +172,7 @@ Send one JSON-RPC 2.0 request per line. The server returns `-32700` for malforme
 
 | Tool | Purpose |
 | --- | --- |
-| `fetch_page` | Read a web page as Markdown, preserving ordered list numbering and nesting. |
+| `fetch_page` | Read a web page as Markdown, preserving ordered list numbering, nesting and descriptive image alt text, and omitting decorative images. |
 | `search` | Search the web and return Markdown results. |
 | `open_in_browser` | Open a URL or a search in the Mac app. |
 | `browser_stats` | Read local page-load statistics. |

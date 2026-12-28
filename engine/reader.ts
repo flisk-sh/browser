@@ -179,6 +179,28 @@ export function toMarkdown(html: string): string {
       .transform(s)
       .replace(/(<\/t[dh]>)\s+(?=<t[dh]\b[^>]*> \| )/gi, "$1")
   }
+  // Keep image Markdown out of the tag stripping and link-label cleanup below.
+  // An unused private-use prefix also prevents literal page text matching a placeholder.
+  const images: string[] = []
+  let imageMarker = "\uE000" + s.length + ":"
+  while (s.includes(imageMarker)) imageMarker += ":"
+  if (/<img\b/i.test(s)) {
+    const attrText = (v: string) => v.replace(/&(?:amp|lt|gt|quot|apos|nbsp|#\d+|#x[\da-f]+);/gi, entity => {
+      const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }
+      const key = entity.slice(1, -1).toLowerCase()
+      if (key[0] !== "#") return named[key] ?? entity
+      const n = key[1] === "x" ? parseInt(key.slice(2), 16) : Number(key.slice(1))
+      return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : entity
+    })
+    s = new HTMLRewriter().on("img", { element(e) {
+      const alt = attrText(e.getAttribute("alt") ?? "").replace(/\s+/g, " ").trim().replace(/[\\\[\]<>!*_`]/g, "\\$&")
+      if (!alt) { e.remove(); return }
+      const src = attrText(e.getAttribute("src") ?? "").trim()
+      const destination = src.replace(/[\s()<>\\]/g, c => c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c))
+      const md = src && safeUrl(src) ? `![${alt}](${destination})` : alt
+      e.replace(imageMarker + images.push(md) + "\uE001")
+    } }).transform(s)
+  }
   s = s.replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, t) => "\n\n" + "#".repeat(+n) + " " + t.replace(/<[^>]+>/g, "").trim() + "\n\n")
   s = s.replace(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, h, t) => { const x = t.replace(/<[^>]+>/g, "").trim(); return x ? `[${x}](${h})` : "" })
   // A list item's first paragraph stays on the marker's line.
@@ -200,4 +222,5 @@ export function toMarkdown(html: string): string {
   s = s.replace(/<(p|div|section|article|tr|br|table|blockquote|pre|dl|dt|dd|details|summary)[^>]*>/gi, "\n").replace(/<\/(p|div|section|article|tr|table|blockquote|pre|dl|dt|dd|details|summary)>/gi, "\n")
   s = decodeMarkdown(s.replace(/<[^>]+>/g, ""))
   return s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
+    .replace(new RegExp(imageMarker + "(\\d+)\uE001", "g"), (m, n) => images[Number(n) - 1] ?? m)
 }
