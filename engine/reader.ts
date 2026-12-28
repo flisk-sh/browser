@@ -87,7 +87,8 @@ export async function readPage(base: URL, opts: { rewriteLinks: boolean; guard?:
     if (!/^https?:$/.test(u.protocol)) throw new Error("redirect to a non-http(s) URL refused")
   }
   const ct = up.headers.get("content-type") ?? ""
-  if (!ct.includes("html")) {
+  const mime = ct.split(";", 1)[0].trim().toLowerCase()
+  if (mime !== "text/html" && mime !== "application/xhtml+xml") {
     await up.body?.cancel().catch(() => {})
     throw new Error("Not an HTML page (" + (ct || "unknown type") + ")")
   }
