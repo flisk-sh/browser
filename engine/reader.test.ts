@@ -19,6 +19,20 @@ for (const rewriteLinks of [true, false]) {
     expect(html).toContain("data:image/png")   // images may use data: URLs
   })
 }
+for (const contentType of ["Text/HTML; charset=UTF-8", "Application/XHTML+XML"]) {
+  test("reader accepts an HTML media type regardless of case: " + contentType, async () => {
+    const origin = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("<p>fixture</p>", { headers: { "content-type": contentType } }) })
+    try { expect((await readPage(new URL(origin.url), { rewriteLinks: false })).html).toContain("fixture") }
+    finally { origin.stop(true) }
+  })
+}
+for (const contentType of ["application/json; profile=html", "text/not-html"]) {
+  test("reader refuses a non-HTML media type containing html: " + contentType, async () => {
+    const origin = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("fixture", { headers: { "content-type": contentType } }) })
+    try { await expect(readPage(new URL(origin.url), { rewriteLinks: false })).rejects.toThrow("Not an HTML page") }
+    finally { origin.stop(true) }
+  })
+}
 test("reader caps the upstream body", async () => {
   const r = await readPage(new URL(`http://127.0.0.1:${web.port}/big`), { rewriteLinks: false })
   expect(r.truncated).toBe(true)
