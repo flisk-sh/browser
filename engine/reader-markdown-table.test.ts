@@ -38,3 +38,15 @@ test("keeps cells separate when HTML omits closing tags", () => {
 test("ignores comments between explicitly closed cells", () => {
   expect(toMarkdown("<table><tr><td>Action</td><!-- <td>ignored</td> --><td>Command</td></tr></table>")).toBe("Action | Command")
 })
+
+test("decodes common named and numeric entities in Markdown", () => {
+  expect(toMarkdown("<p>a &hellip; &mdash; &#8364; &#x1F600; &eacute; &Eacute; &ldquo;hello&rdquo;</p>")).toBe("a … — € 😀 é É “hello”")
+})
+
+test("decodes entities once and preserves unknown references", () => {
+  expect(toMarkdown("<p>&amp;lt; &amp;#65; &amp;amp; &notARealEntity; &constructor; &lt;b&gt;</p>")).toBe("&lt; &#65; &amp; &notARealEntity; &constructor; <b>")
+})
+
+test("preserves malformed and invalid numeric references without throwing", () => {
+  expect(toMarkdown("<p>&#x; &#-1; &#xD800; &#1114112; &#9999999999999999999999999999999999999999; &#0; &#x110000;</p>")).toBe("&#x; &#-1; &#xD800; &#1114112; &#9999999999999999999999999999999999999999; &#0; &#x110000;")
+})
