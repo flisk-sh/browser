@@ -67,13 +67,17 @@ test("a bad or non-http address gets a readable page that says what to type", as
 });
 test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
   const dir = mkdtempSync(join(tmpdir(), "browser-engine-"));
-  const pidFile = Bun.file(join(dir, "child.pid"));
+  const pidPath = join(dir, "child.pid");
   const childPort = port + 1;
   let sh: ReturnType<typeof Bun.spawn> | undefined;
-  const childPid = async () => await pidFile.exists() ? Number((await pidFile.text()).trim()) : 0;
+  // A new Bun.file each time: one that was asked before the file existed keeps reading it as empty (Bun 1.4.5).
+  const childPid = async () => {
+    const pidFile = Bun.file(pidPath);
+    return await pidFile.exists() ? Number((await pidFile.text()).trim()) : 0;
+  };
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   try {
-    const parentSrc = `const c = Bun.spawn([process.execPath, ${JSON.stringify(engine)}], { env: process.env, stdout: "ignore", stderr: "ignore" }); require("fs").writeFileSync(${JSON.stringify(pidFile.name)}, String(c.pid)); setInterval(() => {}, 1000);`;
+    const parentSrc = `const c = Bun.spawn([process.execPath, ${JSON.stringify(engine)}], { env: process.env, stdout: "ignore", stderr: "ignore" }); require("fs").writeFileSync(${JSON.stringify(pidPath)}, String(c.pid)); setInterval(() => {}, 1000);`;
     sh = Bun.spawn([process.execPath, "-e", parentSrc], {
       stdout: "ignore", stderr: "ignore",
       env: { ...process.env, EXIT_WITH_PARENT: "1", BROWSER_PARENT_POLL_MS: "20", PORT: String(childPort) },
