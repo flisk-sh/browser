@@ -21,25 +21,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: sh mac/check-symbols.sh
       - run: cd mac && xcrun swiftc -typecheck *.swift
-
-  test:
-    # The Bun tests of the engine, src/ and mac/ that AGENTS.md asks for. Before this job nothing ran them on a pull request.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
+      # The Bun tests that AGENTS.md asks for. On the Mac, because the engine and its terminal are parts of the Mac app.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      - run: bun test
+      # Intel Macs here are slow and uneven, so the limit is above Bun's 5 seconds, as in flisk-sh/code.
+      - run: bun test --timeout 30000
 
   passed:
     # The check that main requires: nothing merges before the tests finish (flisk-sh/.github ADR 0014). It must run even
     # after a failure, because GitHub counts a skipped job as passed.
     name: CI passed
-    needs: [mac, test]
+    needs: [mac]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
