@@ -9,6 +9,7 @@ a{color:#1a4fd6}img{max-width:100%;max-height:320px;object-fit:contain}pre,code{
 export type Read = { html: string; textLen: number; scripts: number; finalUrl: URL; status: number; rendered?: boolean; truncated?: boolean }
 
 export const MAX_BODY = 5 * 1024 * 1024
+const MAX_ATTRS = 256
 const decode = (v: string) => v.replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCodePoint(Math.min(parseInt(h, 16), 0x10ffff))).replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(Math.min(+d, 0x10ffff))).replace(/&(tab|newline|colon);?/gi, (_, n) => ({ tab: "\t", newline: "\n", colon: ":" })[n.toLowerCase() as "tab"])
 /** A URL attribute is kept only when it is relative/fragment or http, https, mailto. Control chars and whitespace are ignored by browsers inside the scheme, so strip them first. */
 export const safeUrl = (v: string) => { const m = decode(v).replace(/[\u0000-\u0020\u007f-\u009f]/g, "").toLowerCase().match(/^([a-z][a-z0-9+.-]*):/); return !m || /^(https?|mailto)$/.test(m[1]) }
@@ -38,7 +39,10 @@ async function strip(body: ReadableStream | string | null, finalUrl: URL, opts: 
     .on("*", { element: e => {
       if (e.removed) return
       const drop: string[] = []
+      let count = 0
       for (const [n, v] of e.attributes) {
+        // No real tag has this many attributes, and dropping them one by one is slow. Keep only what the tag holds.
+        if (++count > MAX_ATTRS) { e.removeAndKeepContent(); return }
         if (!KEEP.has(n) || ((n === "href" || n === "src") && !safeUrl(v) && !(n === "src" && e.tagName === "img" && isImgData(v)))) drop.push(n)
       }
       for (const n of drop) e.removeAttribute(n)
@@ -167,8 +171,59 @@ const decodeMarkdown = (text: string) => text.replace(/&(?:#([xX][0-9a-fA-F]+|[0
   return point > 0 && point <= 0x10FFFF && !(point >= 0xD800 && point <= 0xDFFF) ? String.fromCodePoint(point) : ref
 })
 
+// The helpers below only move forward through the page, so the time grows with its size and not with the square of it.
+/** Where the tag that is open at `from` ends, or -1. A > inside a quoted attribute does not end it. */
+function tagEnd(s: string, from: number): number {
+  const next = />|=\s*(["'])/g
+  next.lastIndex = from
+  for (let m; (m = next.exec(s));) {
+    if (!m[1]) return next.lastIndex
+    const close = s.indexOf(m[1], next.lastIndex)
+    if (close < 0) return -1
+    next.lastIndex = close + 1
+  }
+  return -1
+}
+/** Replaces each piece from `open` to the first match of `close(opening)`; both patterns need the g flag. `close` gives null to skip an opening.
+ *  With `inTag`, `open` matches only the start of a tag, and tagEnd finds the rest. */
+function replacePairs(s: string, open: RegExp, close: (opening: string) => RegExp | null, make: (inner: string, opening: string) => string, inTag = false): string {
+  const missing = new Set<string>()
+  let out = "", done = 0
+  open.lastIndex = 0
+  for (let m; (m = open.exec(s));) {
+    const from = inTag ? tagEnd(s, open.lastIndex) : open.lastIndex
+    if (from < 0) break
+    open.lastIndex = from
+    const opening = s.slice(m.index, from), end = close(opening)
+    if (!end || missing.has(end.source)) continue
+    end.lastIndex = from
+    const found = end.exec(s)
+    if (!found) { missing.add(end.source); continue }
+    out += s.slice(done, m.index) + make(s.slice(from, found.index), opening)
+    done = open.lastIndex = end.lastIndex
+  }
+  return out + s.slice(done)
+}
+/** Applies `rules` up to the last >. No tag can end after it, so there is nothing to look for there. */
+function onTags(s: string, rules: (s: string) => string): string {
+  const end = s.lastIndexOf(">") + 1
+  return rules(s.slice(0, end)) + s.slice(end)
+}
+const stripTags = (s: string) => onTags(s, t => t.replace(/<[^>]+>/g, ""))
+/** The text of code, with <br> as a line break and every other tag dropped. */
+function codeText(s: string): string {
+  const tag = /<\/?[a-z]/gi
+  let out = "", done = 0
+  for (let m; (m = tag.exec(s));) {
+    const end = tagEnd(s, tag.lastIndex)
+    if (end < 0) break
+    out += s.slice(done, m.index) + (/^<br\b/i.test(s.slice(m.index, m.index + 4)) ? "\n" : "")
+    done = tag.lastIndex = end
+  }
+  return out + s.slice(done)
+}
+
 // <pre> blocks are fenced. Their text is set aside while the other rules run, so spaces, line breaks and markup-like text survive.
-const PRE = /<pre(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/pre\s*>/gi
 const PRE_MARK = /\uFFFF(\d+)\uFFFF/g
 const CODE_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }
 /** One pass, so that "&amp;lt;" in code reads "&lt;". */
@@ -177,7 +232,7 @@ const unescapeCode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot
 /** The fenced block for the inner HTML of one <pre>, or "" when it holds no text. */
 function fence(inner: string): string {
   // HTML drops a line break right after <pre>; the closing fence supplies the last one.
-  const text = inner.replace(/\r\n?/g, "\n").replace(/^\n/, "").replace(/<br\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, "\n").replace(/<\/?[a-z](?:[^>"']|"[^"]*"|'[^']*')*>/gi, "")
+  const text = codeText(inner.replace(/\r\n?/g, "\n").replace(/^\n/, ""))
   const code = unescapeCode(text).replace(/\n$/, "")
   if (!code.trim()) return ""
   const ticks = "`".repeat((code.match(/`+/g) ?? []).reduce((n, run) => Math.max(n, run.length + 1), 3))
@@ -186,7 +241,8 @@ function fence(inner: string): string {
 
 // Crude HTML -> markdown for agents. Good enough for articles and result lists.
 export function toMarkdown(html: string): string {
-  let s = html.replace(/\uFFFF/g, "").replace(/<head[\s\S]*?<\/head>/gi, "").replace(/<!--[\s\S]*?-->/g, "")
+  let s = replacePairs(html.replace(/\uFFFF/g, ""), /<head/gi, () => /<\/head>/gi, () => "")
+  s = replacePairs(s, /<!--/g, () => /-->/g, () => "")
   if (/<table[\s>]/i.test(s)) {
     // Let the HTML tokenizer handle omitted cell and row end tags.
     const tables: number[] = []
@@ -198,7 +254,7 @@ export function toMarkdown(html: string): string {
       .replace(/(<\/t[dh]>)\s+(?=<t[dh]\b[^>]*> \| )/gi, "$1")
   }
   const blocks: string[] = []
-  s = s.replace(PRE, (_, inner) => { const block = fence(inner); return block ? "\n\uFFFF" + (blocks.push(block) - 1) + "\uFFFF\n" : "\n" })
+  s = replacePairs(s, /<pre(?=[\s/>])/gi, () => /<\/pre\s*>/gi, inner => { const block = fence(inner); return block ? "\n\uFFFF" + (blocks.push(block) - 1) + "\uFFFF\n" : "\n" }, true)
   // Keep image Markdown out of the tag stripping and link-label cleanup below.
   // An unused private-use prefix also prevents literal page text matching a placeholder.
   const images: string[] = []
@@ -221,12 +277,14 @@ export function toMarkdown(html: string): string {
       e.replace(imageMarker + images.push(md) + "\uE001")
     } }).transform(s)
   }
-  s = s.replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, t) => "\n\n" + "#".repeat(+n) + " " + t.replace(/<[^>]+>/g, "").trim() + "\n\n")
-  s = s.replace(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, h, t) => { const x = t.replace(/<[^>]+>/g, "").trim(); return x ? `[${x}](${h})` : "" })
+  s = onTags(s, t => replacePairs(t, /<h[1-6][^>]*>/gi, o => new RegExp(`</h${o[2]}>`, "gi"),
+    (inner, o) => "\n\n" + "#".repeat(+o[2]) + " " + stripTags(inner).trim() + "\n\n"))
+  const href = (tag: string) => /[\s"']href="([^"]*)"/i.exec(tag)?.[1]
+  s = replacePairs(s, /<a /gi, o => href(o) === undefined ? null : /<\/a>/gi, (inner, o) => { const x = stripTags(inner).trim(); return x ? `[${x}](${href(o)})` : "" }, true)
   // A list item's first paragraph stays on the marker's line.
-  s = s.replace(/(<li(?=[\s>])[^>]*>)(?:\s*<(?:p|div|section|article)(?=[\s>])[^>]*>)+\s*/gi, "$1")
+  s = onTags(s, t => t.replace(/(<li(?=[\s>])[^>]*>)((?:\s*<(?:p|div|section|article)(?=[\s>])[^>]*>)*)\s*/gi, (all, li, first) => first ? li : all))
   const lists: { tag: string; next: number }[] = []
-  s = s.replace(/<(\/?)(ol|ul|li)(?=[\s>])[^>]*>/gi, (_, closing, name) => {
+  s = onTags(s, t => t.replace(/<(\/?)(ol|ul|li)(?=[\s>])[^>]*>/gi, (_, closing, name) => {
     const tag = name.toLowerCase()
     if (tag === "li") {
       if (closing) return ""
@@ -238,10 +296,10 @@ export function toMarkdown(html: string): string {
       if (lists[lists.length - 1]?.tag === tag) lists.pop()
     } else lists.push({ tag, next: 1 })
     return "\n"
-  })
-  s = s.replace(/<(p|div|section|article|tr|br|table|blockquote|pre|dl|dt|dd|details|summary)[^>]*>/gi, "\n").replace(/<\/(p|div|section|article|tr|table|blockquote|pre|dl|dt|dd|details|summary)>/gi, "\n")
-  s = decodeMarkdown(s.replace(/<[^>]+>/g, ""))
-  return s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
+  }))
+  s = onTags(s, t => t.replace(/<(p|div|section|article|tr|br|table|blockquote|pre|dl|dt|dd|details|summary)[^>]*>/gi, "\n").replace(/<\/(p|div|section|article|tr|table|blockquote|pre|dl|dt|dd|details|summary)>/gi, "\n"))
+  s = decodeMarkdown(stripTags(s))
+  return s.replace(/[ \t]+(\n?)/g, (blanks, end) => end || blanks).replace(/\n{3,}/g, "\n\n").trim()
     .replace(new RegExp(imageMarker + "(\\d+)\uE001", "g"), (m, n) => images[Number(n) - 1] ?? m)
     .replace(PRE_MARK, (_, i) => blocks[+i])
 }
