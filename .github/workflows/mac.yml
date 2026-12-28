@@ -14,8 +14,34 @@ concurrency:
 jobs:
   mac:
     # Ratchets for the Mac app: every icon name must be a real SF Symbol, and all of mac/ must compile.
-    runs-on: macos-latest
+    # Intel: runs of this job went red after 15 minutes because GitHub had no free Apple-chip Mac, not because of the code.
+    runs-on: macos-15-intel
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: sh mac/check-symbols.sh
       - run: cd mac && xcrun swiftc -typecheck *.swift
+      # The Bun tests that AGENTS.md asks for. On the Mac, because the engine and its terminal are parts of the Mac app.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      # Intel Macs here are slow and uneven, so the limit is above Bun's 5 seconds, as in flisk-sh/code.
+      - run: bun test --timeout 30000
+
+  passed:
+    # The check that main requires: nothing merges before the tests finish (flisk-sh/.github ADR 0014). It must run even
+    # after a failure, because GitHub counts a skipped job as passed.
+    name: CI passed
+    needs: [mac]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed, or was skipped on purpose
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) exit 1 ;; esac
+          done
