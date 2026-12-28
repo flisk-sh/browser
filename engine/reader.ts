@@ -166,9 +166,26 @@ const decodeMarkdown = (text: string) => text.replace(/&(?:#([xX][0-9a-fA-F]+|[0
   return point > 0 && point <= 0x10FFFF && !(point >= 0xD800 && point <= 0xDFFF) ? String.fromCodePoint(point) : ref
 })
 
+// <pre> blocks are fenced. Their text is set aside while the other rules run, so spaces, line breaks and markup-like text survive.
+const PRE = /<pre(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/pre\s*>/gi
+const PRE_MARK = /\uFFFF(\d+)\uFFFF/g
+const CODE_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }
+/** One pass, so that "&amp;lt;" in code reads "&lt;". */
+const unescapeCode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (_, n: string) =>
+  n[0] === "#" ? String.fromCodePoint(Math.min(n[1].toLowerCase() === "x" ? Number.parseInt(n.slice(2), 16) : +n.slice(1), 0x10ffff)) : CODE_ENTITIES[n.toLowerCase()])
+/** The fenced block for the inner HTML of one <pre>, or "" when it holds no text. */
+function fence(inner: string): string {
+  // HTML drops a line break right after <pre>; the closing fence supplies the last one.
+  const text = inner.replace(/\r\n?/g, "\n").replace(/^\n/, "").replace(/<br\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, "\n").replace(/<\/?[a-z](?:[^>"']|"[^"]*"|'[^']*')*>/gi, "")
+  const code = unescapeCode(text).replace(/\n$/, "")
+  if (!code.trim()) return ""
+  const ticks = "`".repeat((code.match(/`+/g) ?? []).reduce((n, run) => Math.max(n, run.length + 1), 3))
+  return `${ticks}\n${code}\n${ticks}`
+}
+
 // Crude HTML -> markdown for agents. Good enough for articles and result lists.
 export function toMarkdown(html: string): string {
-  let s = html.replace(/<head[\s\S]*?<\/head>/gi, "").replace(/<!--[\s\S]*?-->/g, "")
+  let s = html.replace(/\uFFFF/g, "").replace(/<head[\s\S]*?<\/head>/gi, "").replace(/<!--[\s\S]*?-->/g, "")
   if (/<table[\s>]/i.test(s)) {
     // Let the HTML tokenizer handle omitted cell and row end tags.
     const tables: number[] = []
@@ -179,6 +196,8 @@ export function toMarkdown(html: string): string {
       .transform(s)
       .replace(/(<\/t[dh]>)\s+(?=<t[dh]\b[^>]*> \| )/gi, "$1")
   }
+  const blocks: string[] = []
+  s = s.replace(PRE, (_, inner) => { const block = fence(inner); return block ? "\n\uFFFF" + (blocks.push(block) - 1) + "\uFFFF\n" : "\n" })
   // Keep image Markdown out of the tag stripping and link-label cleanup below.
   // An unused private-use prefix also prevents literal page text matching a placeholder.
   const images: string[] = []
@@ -223,4 +242,5 @@ export function toMarkdown(html: string): string {
   s = decodeMarkdown(s.replace(/<[^>]+>/g, ""))
   return s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
     .replace(new RegExp(imageMarker + "(\\d+)\uE001", "g"), (m, n) => images[Number(n) - 1] ?? m)
+    .replace(PRE_MARK, (_, i) => blocks[+i])
 }
