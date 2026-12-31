@@ -206,7 +206,7 @@ final class ControlVoice: ControlHearing {
   func start(onPartial: @escaping @MainActor (String) -> Void, onTurn: @escaping @MainActor (String) -> Void, onDeaf: @escaping @MainActor (ControlDeaf) -> Void) throws {
     cancel()                                    // a second start() begins again cleanly
     guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { throw ControlError(L("control.mic_off")) }
-    let h = ControlHearer(ask: controlFliskWords(), onPartial: onPartial,
+    let h = ControlHearer(ask: ControlLocalVoice.words(), onPartial: onPartial,
                           onTurn: { [weak self] t in self?.cancel(); onTurn(t) }, onDeaf: { [weak self] d in self?.cancel(); onDeaf(d) })
     let feeder = Feeder { [weak h] s in DispatchQueue.main.async { MainActor.assumeIsolated { h?.take(s) } } }
     let engine = AVAudioEngine()

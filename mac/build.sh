@@ -2,7 +2,11 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p build/browser.app/Contents/MacOS
-swiftc -O *.swift -Xlinker -weak_framework -Xlinker Translation -o build/browser.app/Contents/MacOS/browser
+# The speech library (flisk-sh/control ADR 0020). Without Rust the app hears through Flisk. Built for this Mac.
+sh tinyasr.sh
+voice=""
+[ -f "build/tinyasr/$(uname -m)/libtinyasr.a" ] && voice="-I build/tinyasr/include -L build/tinyasr/$(uname -m) -ltinyasr"
+swiftc -O *.swift $voice -Xlinker -weak_framework -Xlinker Translation -o build/browser.app/Contents/MacOS/browser
 # version keys for the Updates popover: version from package.json, build = git short sha
 VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' ../package.json | head -1); VER=${VER:-0.0.0}
 SHA=$(git -C .. rev-parse --short HEAD 2>/dev/null || echo local)
@@ -26,7 +30,7 @@ cat > build/browser.app/Contents/Info.plist <<P
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 <key>LSFileQuarantineEnabled</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>browser asks Dia for its tabs when you import from it.</string>
-<key>NSMicrophoneUsageDescription</key><string>Control listens while its panel is open and the microphone is red. What you say is sent to Flisk to become words, and the sound is not kept.</string>
+<key>NSMicrophoneUsageDescription</key><string>Control listens while its panel is open and the microphone is red. This Mac turns what you say into words; in other languages the sound is sent to Flisk, which does not keep it.</string>
 </dict></plist>
 P
 # signing. Default is ad hoc, which is fine for running locally and carries NO entitlements, so sites outside this app's own
