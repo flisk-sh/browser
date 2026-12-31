@@ -679,7 +679,7 @@
  "control.stop": "Stop",
  "control.placeholder": "Say it or type it",
  "control.listening": "Listening. Just talk.",
- "control.hello": "Just talk. Try \"scroll down\", \"click\" and a name on the page, or \"open github.com\". Say \"stop\" when you are done. What you say goes to Flisk to become words, and the sound is not kept. For bigger requests, your words and the text of the open page go to the AI you picked: {ai}. The gear changes that.",
+ "control.hello": "Just talk. Try \"scroll down\", \"click\" and a name on the page, or \"open github.com\". Say \"stop\" when you are done. This Mac turns what you say into words; in other languages Flisk does, and does not keep the sound. For bigger requests, your words and the text of the open page go to the AI you picked: {ai}. The gear changes that.",
  "control.yes": "Yes",
  "control.no": "No",
  "control.thinking": "Thinking...",
@@ -712,7 +712,7 @@
  "control.setup_flisk": "Free, and works with no key. A free key from inference.flisk.si gives you more requests a day and the other Flisk models. When a request needs the AI, your words and the text of the open page are sent to Flisk and can reach outside free model providers. Fields it can tell are for passwords, codes or cards are never read.",
  "control.setup_login": "Uses the Claude Code on this Mac and the plan you are signed in with. No key. When a request needs the AI, your words and the text of the open page are sent to Anthropic and count towards your plan's limits. Fields it can tell are for passwords, codes or cards are never read.",
  "control.setup_claude": "Paste your Anthropic key. When a request needs the AI, your words and the text of the open page are sent to Anthropic. Fields it can tell are for passwords, codes or cards are never read.",
- "control.setup_ollama": "Type the name of a model you already have in Ollama. Pages and requests stay on this Mac. When you talk, the sound goes to Flisk to become words. Type to keep that here too.",
+ "control.setup_ollama": "Type the name of a model you already have in Ollama. Pages and requests stay on this Mac. In a language this Mac does not hear by itself, the sound goes to Flisk to become words.",
  "control.use": "Use this",
  "control.key_hint": "Key",
  "control.key_optional": "Key, only if you want more requests",
@@ -729,5 +729,11 @@
  "control.step_press": "Press {key}",
  "control.step_scroll": "Scroll",
  "control.step_open": "Open {name}",
- "control.privacy": "Your voice goes to Flisk, the page to your AI"
+ "control.connect": "Connect {name}",
+  "control.disconnect": "Disconnect",
+  "control.disconnected": "Disconnected.",
+  "control.flisk_silent": "Flisk did not answer. Try again in a moment.",
+  "control.i_speak": "I speak",
+  "control.any_language": "Any language, through Flisk",
+  "control.privacy": "The page goes to your AI, your voice stays here or goes to Flisk"
 }

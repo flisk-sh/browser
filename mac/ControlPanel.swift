@@ -49,6 +49,17 @@ enum ControlAI: String, CaseIterable {
         fchmod(fd, 0o600)
         return Array(v.utf8).withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } == v.utf8.count
     }
+    private var fliskKey: String { ControlAI.flisk.key }
+    /// Keys saved here move to Flisk when there is a Flisk key. A key leaves this Mac's disk only when Flisk took it.
+    static func handOver() async {
+        let flisk = ControlAI.flisk.key
+        if flisk.isEmpty { return }
+        for a in ControlAI.allCases where a != .flisk {
+            let own = a.key
+            guard let p = a.provider, !own.isEmpty else { continue }
+            if await ControlAccounts.save(p.account, key: own, flisk: flisk), a.key == own { a.removeKey() }
+        }
+    }
     /// Suggested models. The service's own list is added when it answers.
     var suggested: [String] { self == .login ? ControlProvider.claudeLoginModels : provider?.models ?? [] }
     private var modelKey: String { self == .ollama ? ControlAI.ollamaKey : "control.model.\(rawValue)" }
@@ -74,18 +85,25 @@ enum ControlAI: String, CaseIterable {
             let agent = model == ControlModelConfig.fliskModel
             if key.isEmpty { return agent ? ControlModelConfig(baseURL: ControlModelConfig.fliskGuestURL, model: model, key: "") : nil }
             return ControlModelConfig(baseURL: agent ? ControlModelConfig.fliskBaseURL : URL(string: ControlProvider.flisk.base)!, model: model, key: key, chat: !agent)
-        case .claude: return key.isEmpty ? nil : ControlModelConfig(baseURL: URL(string: "https://api.anthropic.com")!, model: model, key: key)
+        case .claude:
+            if key.isEmpty { return fliskKey.isEmpty ? nil : ControlModelConfig(baseURL: ControlProvider.claude.through, model: model, key: fliskKey, chat: true) }
+            return ControlModelConfig(baseURL: URL(string: "https://api.anthropic.com")!, model: model, key: key)
         case .ollama: return model.isEmpty ? nil : ControlModelConfig(baseURL: ControlAI.ollamaURL, model: model, key: "")
         default:
-            guard !key.isEmpty, !model.isEmpty, let base = provider.flatMap({ URL(string: $0.base) }) else { return nil }
+            guard !model.isEmpty, let p = provider else { return nil }
+            if key.isEmpty { return fliskKey.isEmpty ? nil : ControlModelConfig(baseURL: p.through, model: model, key: fliskKey, chat: true) }
+            guard let base = URL(string: p.base) else { return nil }
             return ControlModelConfig(baseURL: base, model: model, key: key, chat: true)
         }
     }
     /// Where this one says which models it has, and the key to ask with. nil when there is nothing to ask.
     var modelList: (URL, String)? {
         if self == .ollama { return (ControlAI.ollamaURL.appendingPathComponent("api/tags"), "") }
-        guard let p = provider, self != .flisk, !key.isEmpty || self == .openrouter, let url = URL(string: p.base + "/models") else { return nil }
-        return (url, key)
+        guard let p = provider, self != .flisk else { return nil }
+        let through = key.isEmpty && !fliskKey.isEmpty
+        let ask = through ? fliskKey : key
+        guard !ask.isEmpty || self == .openrouter, let url = URL(string: (through ? p.through.absoluteString : p.base) + "/models") else { return nil }
+        return (url, ask)
     }
 }
 
@@ -258,7 +276,12 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
 
     func toggle() { if isHidden { open() } else { hide() } }
     /// Shows the panel and listens.
-    func open() { show(); handsFree = true; listen() }
+    func open() {
+        show(); handsFree = true
+        // Only when the person opens Control, never at startup: saved keys move to Flisk, and the speech model downloads.
+        if ControlPanel.testEar == nil { Task { await ControlAI.handOver() }; if app?.isPrivate != true { ControlLocalVoice.prepare() } }
+        listen()
+    }
     func show() {
         isHidden = false
         app?.toolbar.control.contentTintColor = Theme.ok
@@ -484,8 +507,21 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
             i.representedObject = a.rawValue; i.state = a == ControlAI.chosen ? .on : .off
         }
         m.addItem(.separator())
+        let speak = m.addItem(withTitle: L("control.i_speak"), action: nil, keyEquivalent: "")
+        let languages = NSMenu()
+        for code in [""] + ControlVoicePack.languages {
+            let name = code.isEmpty ? L("control.any_language") : Locale.current.localizedString(forLanguageCode: code) ?? code
+            let i = languages.addItem(withTitle: name, action: #selector(pickLanguage(_:)), keyEquivalent: ""); i.target = self
+            i.representedObject = code; i.state = code == ControlLocalVoice.language ? .on : .off
+        }
+        speak.submenu = languages
         m.addItem(withTitle: L("control.privacy"), action: nil, keyEquivalent: "")
         return m
+    }
+    @objc private func pickLanguage(_ i: NSMenuItem) {
+        guard let code = i.representedObject as? String else { return }
+        ControlLocalVoice.language = code
+        ControlLocalVoice.prepare()
     }
     /// A box for the model: type any name, or pick one. The list grows when the service says what it has.
     private func modelBox(_ a: ControlAI) -> NSComboBox {
@@ -539,8 +575,25 @@ final class ControlPanel: Surface, NSTextFieldDelegate {
         } else { alert.accessoryView = box }
         alert.window.initialFirstResponder = field ?? box
         if !a.key.isEmpty { alert.addButton(withTitle: L("control.remove_key")) }
+        // Flisk keeps the account: connect it with a sign-in, or take it away (flisk-sh/control ADR 0019).
+        var account: [String] = []
+        if a != .flisk, let p = a.provider, !ControlAI.flisk.key.isEmpty, a.key.isEmpty {
+            if p.signsIn { account.append("connect"); alert.addButton(withTitle: L("control.connect", ["name": p.title])) }
+            account.append("disconnect"); alert.addButton(withTitle: L("control.disconnect"))
+        }
         alert.beginSheetModal(for: w) { [weak self] r in
-            if r == .alertThirdButtonReturn { a.removeKey(); self?.add(L("control.key_removed"), Theme.ok); return }
+            let extra = r.rawValue - NSApplication.ModalResponse.alertThirdButtonReturn.rawValue
+            if !a.key.isEmpty, extra == 0 { a.removeKey(); self?.add(L("control.key_removed"), Theme.ok); return }
+            if let p = a.provider, account.indices.contains(extra) {
+                let connect = account[extra] == "connect"
+                if connect { ControlAI.chosen = a; a.model = box.stringValue }
+                Task { @MainActor in
+                    if connect, let page = await ControlAccounts.connectPage(p.account, flisk: ControlAI.flisk.key) { self?.app?.addTab(url: page) }
+                    else if !connect, await ControlAccounts.remove(p.account, flisk: ControlAI.flisk.key) { self?.add(L("control.disconnected"), Theme.ok) }
+                    else { self?.add(L("control.flisk_silent"), Theme.bad) }
+                }
+                return
+            }
             guard r == .alertFirstButtonReturn else { return }
             if let typed = field?.stringValue, !typed.isEmpty, !a.save(typed) { self?.add(L("control.key_failed"), Theme.bad); return }
             a.model = box.stringValue

@@ -20,7 +20,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sh mac/check-symbols.sh
-      - run: cd mac && xcrun swiftc -typecheck *.swift
+      # With the speech library, so the code that uses it is checked too.
+      - run: cd mac && sh tinyasr.sh && xcrun swiftc -typecheck -I build/tinyasr/include *.swift
       # The Bun tests that AGENTS.md asks for. On the Mac, because the engine and its terminal are parts of the Mac app.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
