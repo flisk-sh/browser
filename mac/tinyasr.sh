@@ -12,7 +12,12 @@ command -v cargo > /dev/null || { echo "Rust is missing (https://rustup.rs): the
 mkdir -p "$src" "$out" build/tinyasr/include
 if [ "$(git -C "$src" rev-parse HEAD 2> /dev/null || true)" != "$commit" ]; then
   [ -d "$src/.git" ] || git init -q "$src"
-  git -C "$src" fetch -q --depth 1 https://github.com/dkaraush/tinyasr "$commit"
+  # GitHub drops a download now and then: three tries before the build is called broken.
+  for try in 1 2 3; do
+    git -C "$src" fetch -q --depth 1 https://github.com/dkaraush/tinyasr "$commit" && break
+    [ "$try" = 3 ] && exit 1
+    sleep "${TINYASR_PAUSE:-10}"
+  done
   git -C "$src" checkout -q "$commit"
 fi
 command -v rustup > /dev/null && rustup target add "$target" > /dev/null
