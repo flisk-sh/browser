@@ -6,6 +6,8 @@
 
 **A lightweight browser for simple pages and AI agents**
 
+[![Mac](https://img.shields.io/badge/Mac-Build_it_yourself-555555?style=for-the-badge&logo=apple&logoColor=white)](https://browser.flisk.si/#install)
+
 browser is a macOS app plus a Bun reader and a stdio MCP server, with an escape hatch to the system webview.<br/>
 The native engine described under Roadmap is still planned, not built.
 
