@@ -11,7 +11,7 @@ What works today:
 
 Safety: page tools are off until the user clicks Allow. With them on, a local process that reaches the control socket can read and click in signed-in pages. The MCP reading tools refuse private addresses. There is no independent security review yet.
 
-Limits: there is no ready-made download, so you build it from source on a Mac. The app is for macOS only. The reader and the MCP server also run on Linux. A native browser engine is planned and not built.
+Download for the Mac (macOS 14 or newer): https://github.com/flisk-sh/browser/releases/latest/download/Flisk-Browser-macOS.dmg. It is not signed by Apple, so the Mac asks once. You can also build it from source. The app is for macOS only. The reader and the MCP server also run on Linux. A native browser engine is planned and not built.
 
 Install (needs Apple's Command Line Tools, Git and Bun 1.3 or newer):
 
