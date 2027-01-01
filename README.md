@@ -6,7 +6,9 @@
 
 **A lightweight browser for simple pages and AI agents**
 
-[![Mac](https://img.shields.io/badge/Mac-Build_it_yourself-555555?style=for-the-badge&logo=apple&logoColor=white)](https://browser.flisk.si/#install)
+[![Download for Mac](https://img.shields.io/badge/Mac-Download-555555?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/flisk-sh/browser/releases/latest/download/Flisk-Browser-macOS.dmg)
+
+**[⬇ Get the app](#get-the-app)**
 
 browser is a macOS app plus a Bun reader and a stdio MCP server, with an escape hatch to the system webview.<br/>
 The native engine described under Roadmap is still planned, not built.
@@ -71,6 +73,18 @@ bun engine on http://127.0.0.1:7777
 
 <br/>
 
+## Get the app
+
+| Platform | Download | Notes |
+|---|---|---|
+| macOS | [.dmg](https://github.com/flisk-sh/browser/releases/latest/download/Flisk-Browser-macOS.dmg) | Open it and drag Flisk Browser into Applications. Or, with no warning: `brew tap flisk-sh/browser https://github.com/flisk-sh/browser && brew trust flisk-sh/browser && brew install --cask flisk-browser` |
+
+The app needs macOS 14 or newer. Its light reader and agent tools also need [Bun](https://bun.sh) 1.3 or newer. This download does not update itself: download it again for a newer version.
+
+**First run on a Mac:** the app is not signed by Apple, because we pay no fee, so the Mac stops it once. Press **Done**, open System Settings, Privacy & Security, scroll down, press **Open Anyway**. The brew command above skips this.
+
+Only download Flisk Browser from this page or GitHub Releases.
+
 ## 👋🏻 Getting Started
 
 ### What is browser?
@@ -86,7 +100,7 @@ browser is a lightweight browser for simple pages and AI agents, with an escape 
 
 **Status.** Checked in the source and by running `bun test`:
 
-- **Mac app** (`mac/`): tabs, spaces, profiles, terminal pane, passkey fallback, Agent Control (opt-in) and many interface languages (most machine-translated and unreviewed, see `mac/i18n/README.md`). Built from source with `mac/build.sh`. The build and the Swift self-tests need macOS (`mac/build.sh`, `mac/selftest.sh`).
+- **Mac app** (`mac/`): tabs, spaces, profiles, terminal pane, passkey fallback, Agent Control (opt-in) and many interface languages (most machine-translated and unreviewed, see `mac/i18n/README.md`). Released as a download, and built from source with `mac/build.sh`. The build and the Swift self-tests need macOS (`mac/build.sh`, `mac/selftest.sh`).
 - **Bun reader** (`engine/engine.ts`, `engine/reader.ts`): static fetch, strip and restyle on 127.0.0.1:7777. It is the light preview in the parallel engine, and it never runs page JavaScript.
 - **MCP server** (`engine/mcp.ts`): `fetch_page`, `search`, `open_in_browser`, `browser_stats`, and the page tools when Agent Control is on.
 - **Terminal pane** (`engine/term.ts`, vendored xterm.js in `engine/vendor/`).
