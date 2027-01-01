@@ -2,11 +2,20 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p build/browser.app/Contents/MacOS
-# The speech library (flisk-sh/control ADR 0020). Without Rust the app hears through Flisk. Built for this Mac.
-sh tinyasr.sh
-voice=""
-[ -f "build/tinyasr/$(uname -m)/libtinyasr.a" ] && voice="-I build/tinyasr/include -L build/tinyasr/$(uname -m) -ltinyasr"
-swiftc -O *.swift $voice -Xlinker -weak_framework -Xlinker Translation -o build/browser.app/Contents/MacOS/browser
+# The speech library (flisk-sh/control ADR 0020). Without Rust the app hears through Flisk.
+# compile <out> [arch]: without an arch, for this Mac. A release asks for both, so one download runs on every Mac.
+compile() {
+  out=$1; arch=${2:-$(uname -m)}
+  sh tinyasr.sh "$arch"
+  voice=""
+  [ -f "build/tinyasr/$arch/libtinyasr.a" ] && voice="-I build/tinyasr/include -L build/tinyasr/$arch -ltinyasr"
+  swiftc -O *.swift $voice ${2:+-target "$2-apple-macos14.0"} -Xlinker -weak_framework -Xlinker Translation -o "$out"
+}
+if [ -n "$UNIVERSAL" ]; then
+  compile build/browser-arm64 arm64
+  compile build/browser-x86_64 x86_64
+  lipo -create build/browser-arm64 build/browser-x86_64 -output build/browser.app/Contents/MacOS/browser
+else compile build/browser.app/Contents/MacOS/browser; fi
 # version keys for the Updates popover: version from package.json, build = git short sha
 VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' ../package.json | head -1); VER=${VER:-0.0.0}
 SHA=$(git -C .. rev-parse --short HEAD 2>/dev/null || echo local)

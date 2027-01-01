@@ -1,0 +1,64 @@
+# The Mac download of Flisk Browser: built for both kinds of Mac, started once, and published with no click
+# (flisk-sh/.github ADR 0023). A pull request builds and starts it too, and publishes nothing.
+name: release
+
+on:
+  pull_request:
+    paths: ["mac/**", "engine/**", "package.json", ".github/workflows/release.yml"]
+  push:
+    branches: [initial]
+    paths: ["mac/**", "engine/**", "package.json", ".github/workflows/release.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Mac app
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        uses: flisk-sh/.github/actions/mac-release-plan@main
+        with:
+          paths: mac engine package.json :(exclude,glob)**/*.test.ts
+      - name: Build for Apple and Intel chips
+        run: UNIVERSAL=1 sh mac/build.sh
+      - name: The app opens and stays open
+        run: |
+          app="$PWD/mac/build/browser.app"
+          codesign --verify --deep --strict "$app"
+          lipo -archs "$app/Contents/MacOS/browser" | grep -q arm64
+          lipo -archs "$app/Contents/MacOS/browser" | grep -q x86_64
+          ditto "$app" "/Applications/Flisk Browser.app"
+          open "/Applications/Flisk Browser.app"
+          sleep 20
+          pgrep -f "/Applications/Flisk Browser.app/Contents/MacOS/browser"
+      - name: Zip it
+        run: |
+          mkdir out && ditto "mac/build/browser.app" "out/Flisk Browser.app"
+          ditto -c -k --keepParent "out/Flisk Browser.app" Flisk-Browser-macOS.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Flisk-Browser-macOS.zip
+          path: Flisk-Browser-macOS.zip
+
+  release:
+    needs: mac
+    if: github.event_name == 'push' && needs.mac.outputs.version
+    permissions: { contents: write, id-token: write, attestations: write }
+    uses: flisk-sh/.github/.github/workflows/mac-release.yml@main
+    with:
+      name: Flisk Browser
+      version: ${{ needs.mac.outputs.version }}
+      asset: Flisk-Browser-macOS.zip
